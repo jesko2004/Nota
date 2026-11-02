@@ -16,7 +16,7 @@
 cd app
 cp .env.example .env
 openssl rand -hex 32   # 生成访问口令，填进 .env 的 PA_WEB_TOKEN
-nano .env              # 再填上 DEEPSEEK_API_KEY
+nano .env              # 再填上 DEEPSEEK_API_KEY 和 TZ（时区）
 docker compose up -d --build
 docker compose logs -f
 ```
