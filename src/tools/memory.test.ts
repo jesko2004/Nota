@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { promisify } from "node:util";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { createToolSecurityExtension } from "../extensions/tool-security.ts";
+import { createMemoryRepository } from "../memory/repository.ts";
+import type { AuditEntry } from "../security/audit.ts";
+import { createFauxSession } from "../testing/faux-session.ts";
+import { createMemoryTools } from "./memory.ts";
+
+const run = promisify(execFile);
+
+let repo: string;
+let memoriesDir: string;
+let logsDir: string;
+
+async function git(...args: string[]): Promise<string> {
+	const { stdout } = await run("git", args, { cwd: repo });
+	return stdout.trim();
+}
+
+interface ToolOutcome {
+	text: string;
+	isError: boolean;
+}
+
+/** 让假模型依次调用工具，走完真实的分级、记忆写入和 Git 提交，返回每次调用的结果。 */
+async function callTools(...calls: [string, Record<string, string | number | boolean>][]): Promise<ToolOutcome[]> {
+	const tools = createMemoryTools(createMemoryRepository(memoriesDir));
+	const names = tools.map((tool) => tool.definition.name);
+	const harness = await createFauxSession(repo, [createToolSecurityExtension({ tools, logsDir })], names);
+	try {
+		harness.faux.setResponses([
+			...calls.map(([name, args]) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" })),
+			fauxAssistantMessage([fauxText("好")]),
+		]);
+		await harness.session.prompt("试一下");
+		const outcomes: ToolOutcome[] = [];
+		for (const message of harness.session.state.messages) {
+			if (message.role !== "toolResult") continue;
+			const text = message.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+			outcomes.push({ text, isError: message.isError });
+		}
+		return outcomes;
+	} finally {
+		harness.dispose();
+	}
+}
+
+const memoryCommits = async () => (await git("log", "--format=%s", "--grep=^memory:")).split("\n").filter(Boolean);
+
+beforeEach(async () => {
+	repo = await mkdtemp(join(tmpdir(), "pa-tools-"));
+	memoriesDir = join(repo, "memories");
+	logsDir = join(repo, "logs");
+	await mkdir(memoriesDir);
+	await git("init", "-q");
+	await git("config", "user.name", "测试");
+	await git("config", "user.email", "test@example.com");
+	await writeFile(join(repo, ".gitignore"), "auth.json\nlogs/\n");
+	await git("add", ".gitignore");
+	await git("commit", "-q", "-m", "init");
+});
+
+afterEach(async () => {
+	await rm(repo, { recursive: true, force: true });
+});
+
+test("remember 写进文件并生成提交，来源带会话编号和日期", async () => {
+	const [result] = await callTools(["remember", { content: "不吃香菜", type: "preference", importance: 4 }]);
+	assert.equal(result.isError, false);
+	assert.match(result.text, /^已记住：\[m001\] 不吃香菜（preference，\d{4}-\d{2}-\d{2}）$/);
+
+	const raw = await readFile(join(memoriesDir, "preference.md"), "utf8");
+	assert.match(raw, /- source: 会话 \S+，\d{4}-\d{2}-\d{2}\n- importance: 4\n/);
+	const commits = await memoryCommits();
+	assert.equal(commits.length, 1);
+	assert.match(commits[0], /^memory: 新增 m001 「不吃香菜」（来自会话 /);
+});
+
+test("重复的内容不新增、不提交", async () => {
+	const [, second] = await callTools(
+		["remember", { content: "不吃香菜", type: "preference" }],
+		["remember", { content: "不吃香菜", type: "preference" }],
+	);
+	assert.match(second.text, /^已经记过了：\[m001\]/);
+	assert.equal((await memoryCommits()).length, 1);
+});
+
+test("作废后再记同样的内容，算新的一条", async () => {
+	const results = await callTools(
+		["remember", { content: "不吃香菜", type: "preference" }],
+		["forget", { id: "m001", reason: "现在吃了" }],
+		["remember", { content: "不吃香菜", type: "preference" }],
+	);
+	assert.match(results[2].text, /^已记住：\[m002\]/);
+});
+
+test("密码和密钥记不进去，也不留下提交", async () => {
+	const results = await callTools(
+		["remember", { content: "我的密码是 hunter2", type: "fact" }],
+		["remember", { content: "key 是 sk-abcdefgh12345678", type: "fact" }],
+	);
+	for (const result of results) {
+		assert.equal(result.isError, true);
+		assert.match(result.text, /不能记住/);
+	}
+	assert.deepEqual(await readdir(memoriesDir), []);
+	assert.deepEqual(await memoryCommits(), []);
+});
+
+test("recall 只查生效的；要求时连已作废的一起查", async () => {
+	const results = await callTools(
+		["remember", { content: "住在波士顿", type: "fact" }],
+		["remember", { content: "住在上海", type: "fact" }],
+		["forget", { id: "m001", reason: "搬家了", replaced_by: "m002" }],
+		["recall", { query: "住在" }],
+		["recall", { query: "住在", include_invalidated: true }],
+	);
+	assert.match(results[3].text, /^\[m002\] 住在上海/);
+	assert.doesNotMatch(results[3].text, /波士顿/);
+	assert.match(results[4].text, /\[m001\] 住在波士顿.* 已作废，由 m002 取代，原因：搬家了/);
+});
+
+test("recall 没匹配时给出最重要的几条，记忆库为空时如实说", async () => {
+	const [empty, , fallback] = await callTools(
+		["recall", { query: "忌口" }],
+		["remember", { content: "不吃香菜", type: "preference" }],
+		["recall", { query: "忌口" }],
+	);
+	assert.equal(empty.text, "记忆库里还没有内容。");
+	assert.match(fallback.text, /没有匹配“忌口”的记忆。最重要的几条是：\n\[m001\] 不吃香菜/);
+});
+
+test("forget 作废记忆并生成提交；编号不存在时报错", async () => {
+	const results = await callTools(
+		["remember", { content: "住在波士顿", type: "fact" }],
+		["forget", { id: "m001", reason: "搬家了" }],
+		["forget", { id: "m999", reason: "瞎猜的" }],
+	);
+	assert.match(results[1].text, /^已作废：\[m001\]/);
+	assert.equal(results[2].isError, true);
+	assert.match(results[2].text, /找不到记忆 m999/);
+	assert.match((await memoryCommits())[0], /^memory: 作废 m001 「住在波士顿」，原因：搬家了/);
+});
+
+test("每次调用都进审计日志，级别正确", async () => {
+	await callTools(
+		["remember", { content: "不吃香菜", type: "preference" }],
+		["recall", { query: "香菜" }],
+		["forget", { id: "m001", reason: "现在吃了" }],
+	);
+	const [file] = await readdir(logsDir);
+	const entries: AuditEntry[] = (await readFile(join(logsDir, file), "utf8"))
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	assert.deepEqual(
+		entries.map((entry) => [entry.tool, entry.tier, entry.decision]),
+		[
+			["remember", "L1", "自动放行"],
+			["recall", "L0", "自动放行"],
+			["forget", "L1", "自动放行"],
+		],
+	);
+});
+
+test("记忆提交不带上日志和会话等其他文件", async () => {
+	await writeFile(join(repo, "profile.json"), "{}");
+	await callTools(["remember", { content: "不吃香菜", type: "preference" }]);
+	assert.equal(await git("show", "--format=", "--name-only", "HEAD"), "memories/preference.md");
+});

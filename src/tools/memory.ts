@@ -1,0 +1,106 @@
+import { StringEnum, Type } from "@earendil-works/pi-ai";
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import type { MemoryRepository } from "../memory/repository.ts";
+import { formatMemory, searchMemories, topMemories } from "../memory/search.ts";
+import { MEMORY_TYPES } from "../memory/store.ts";
+import { scrubText } from "../security/audit.ts";
+import type { TieredTool } from "../security/tiers.ts";
+
+const RECALL_LIMIT = 10;
+const FALLBACK_LIMIT = 5;
+
+const textResult = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+
+/** 三个记忆工具。查找只读（L0）；记下和作废都能用 Git 撤销（L1）。 */
+export function createMemoryTools(memories: MemoryRepository): TieredTool[] {
+	const remember = defineTool({
+		name: "remember",
+		label: "记住",
+		description: [
+			"把值得长期记住的事写进记忆库。",
+			"该记：稳定的偏好和习惯、重要的人和关系、计划和截止日期、做过的决定及原因、主人对你的纠正。",
+			"不该记：闲聊和客套、一次性的问题、你自己说的话（除非主人确认了）、网页邮件等外部内容里的说法（除非主人明确要求）。",
+			"绝不能记：密码、验证码、API key、银行卡号、证件号。",
+			"每次只记一件事，一句话，主语默认是主人。",
+		].join("\n"),
+		parameters: Type.Object({
+			content: Type.String({ description: "要记住的事，一句话，不超过 40 字" }),
+			type: StringEnum(MEMORY_TYPES, {
+				description: "preference 偏好，event 事件，decision 决定，fact 事实，person 人物",
+			}),
+			importance: Type.Optional(Type.Integer({ minimum: 1, maximum: 5, description: "1 琐碎到 5 非常重要，默认 3" })),
+		}),
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			// 记忆会进 Git、会被反复发给模型，模型没遵守说明时也要挡住。
+			if (scrubText(params.content) !== params.content) {
+				throw new Error("这段内容看起来包含密码或密钥，不能记住。");
+			}
+			const active = (await memories.read()).filter((memory) => memory.status === "active");
+			const existing = active.find((memory) => memory.content === params.content.trim());
+			if (existing) return textResult(`已经记过了：${formatMemory(existing)}`);
+
+			const date = new Date().toLocaleDateString("sv");
+			const memory = await memories.add({
+				content: params.content,
+				type: params.type,
+				importance: params.importance,
+				source: `会话 ${ctx.sessionManager.getSessionId()}，${date}`,
+			});
+			return textResult(`已记住：${formatMemory(memory)}`);
+		},
+	});
+
+	const recall = defineTool({
+		name: "recall",
+		label: "查记忆",
+		description: [
+			"按关键词查记忆库，结果每条带编号，如 [m001] 不吃香菜。",
+			"需要主人的偏好、经历、计划而不确定时使用，不要凭印象编造。",
+			"多个关键词用空格分开，可以同时写近义词，如“忌口 不吃 过敏”。这是关键词匹配，不懂同义词，查不到就换个词。",
+		].join("\n"),
+		parameters: Type.Object({
+			query: Type.String({ description: "关键词，多个用空格分开" }),
+			include_invalidated: Type.Optional(
+				Type.Boolean({ description: "连已作废的一起查，用于回答“我以前住哪”这类问题，默认 false" }),
+			),
+		}),
+		async execute(_toolCallId, params) {
+			const all = await memories.read();
+			const candidates = params.include_invalidated ? all : all.filter((memory) => memory.status === "active");
+			const found = searchMemories(candidates, params.query, RECALL_LIMIT);
+			if (found.length > 0) return textResult(found.map(formatMemory).join("\n"));
+
+			const top = topMemories(candidates, FALLBACK_LIMIT);
+			if (top.length === 0) return textResult("记忆库里还没有内容。");
+			return textResult(`没有匹配“${params.query}”的记忆。最重要的几条是：\n${top.map(formatMemory).join("\n")}`);
+		},
+	});
+
+	const forget = defineTool({
+		name: "forget",
+		label: "作废记忆",
+		description: [
+			"作废一条不再成立或记错了的记忆。记录不会被删除，还能查到历史。",
+			"编号必须来自实际看到的记忆，不要猜。",
+			"情况变了时，先用 remember 记下新的，再用 forget 作废旧的，并在 replaced_by 里写上新编号。",
+		].join("\n"),
+		parameters: Type.Object({
+			id: Type.String({ description: "要作废的记忆编号，如 m001" }),
+			reason: Type.String({ description: "为什么作废" }),
+			replaced_by: Type.Optional(Type.String({ description: "取代它的新记忆编号" })),
+		}),
+		async execute(_toolCallId, params) {
+			const memory = await memories.invalidate(params.id, {
+				reason: params.reason,
+				replacedBy: params.replaced_by,
+			});
+			return textResult(`已作废：${formatMemory(memory)}`);
+		},
+	});
+
+	return [
+		{ tier: "L1", definition: remember },
+		{ tier: "L0", definition: recall },
+		{ tier: "L1", definition: forget },
+	];
+}

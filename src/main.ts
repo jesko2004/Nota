@@ -8,11 +8,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
-import { LOGS_DIR, PROFILE_PATH, SESSIONS_DIR, SYSTEM_PROMPT_PATH } from "./paths.ts";
+import { createMemoryRepository } from "./memory/repository.ts";
+import { LOGS_DIR, MEMORIES_DIR, PROFILE_PATH, SESSIONS_DIR, SYSTEM_PROMPT_PATH } from "./paths.ts";
 import type { TieredTool } from "./security/tiers.ts";
+import { createMemoryTools } from "./tools/memory.ts";
 
 // 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
-const TOOLS: TieredTool[] = [];
+const TOOLS: TieredTool[] = createMemoryTools(createMemoryRepository(MEMORIES_DIR));
 
 try {
 	process.loadEnvFile(".env");
