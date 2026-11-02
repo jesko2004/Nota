@@ -6,9 +6,9 @@ import {
 	ModelRuntime,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { createProfileExtension } from "./extensions/profile.ts";
+import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
-import { LOGS_DIR, PROFILE_PATH, SESSIONS_DIR } from "./paths.ts";
+import { LOGS_DIR, PROFILE_PATH, SESSIONS_DIR, SYSTEM_PROMPT_PATH } from "./paths.ts";
 import type { TieredTool } from "./security/tiers.ts";
 
 // 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
@@ -33,8 +33,10 @@ const cwd = process.cwd();
 const resourceLoader = new DefaultResourceLoader({
 	cwd,
 	agentDir: getAgentDir(),
+	// AGENTS.md 是写给编程助手的项目规则，不属于私人助理。
+	noContextFiles: true,
 	extensionFactories: [
-		createProfileExtension(PROFILE_PATH),
+		createAssistantPromptExtension({ profilePath: PROFILE_PATH, promptPath: SYSTEM_PROMPT_PATH }),
 		createToolSecurityExtension({ tools: TOOLS, logsDir: LOGS_DIR }),
 	],
 });

@@ -1,0 +1,90 @@
+import { readFile } from "node:fs/promises";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+
+export interface AssistantPromptPaths {
+	profilePath: string;
+	promptPath: string;
+}
+
+interface Profile {
+	basic?: { name?: unknown; timezone?: unknown };
+	routine?: { quiet_hours?: unknown };
+}
+
+const TURN_CONTEXT_TYPE = "turn_context";
+// 提示词文件丢了也不能退回 Pi 默认的编程助手身份。
+const FALLBACK_TEMPLATE = "你是 {{owner_name}} 的私人助理。回答简洁直接。\n\n关于主人：\n{{profile}}";
+
+/**
+ * 每次对话前重读提示词和画像，换掉 Pi 默认的编程助手提示词，改了文件下一句就生效。
+ *
+ * 当前时间不放进系统提示词，而是跟在主人这句话后面：DeepSeek 不支持对话中途的系统消息，
+ * 系统提示词一变，Pi 就要重发开头，整段对话的缓存都会失效，缓存命中的单价相差约 50 倍。
+ */
+export function createAssistantPromptExtension({ profilePath, promptPath }: AssistantPromptPaths): ExtensionFactory {
+	return (pi) => {
+		// 文件存到一半或写错时沿用上一份，助理不会因为一个逗号突然不认识主人。
+		let template = FALLBACK_TEMPLATE;
+		let profile: Profile | undefined;
+
+		pi.on("before_agent_start", async (event) => {
+			template = (await readOrWarn(promptPath, (raw) => raw)) ?? template;
+			profile = (await readOrWarn(profilePath, (raw) => JSON.parse(raw) as Profile)) ?? profile;
+			event.systemPromptOptions.customPrompt = renderPrompt(template, profile);
+
+			if (event.messageType !== "user") return undefined;
+			return {
+				message: { customType: TURN_CONTEXT_TYPE, content: renderTurnContext(profile), display: false },
+			};
+		});
+	};
+}
+
+async function readOrWarn<T>(path: string, parse: (raw: string) => T): Promise<T | undefined> {
+	try {
+		// Windows 记事本可能保存成带 BOM 的 UTF-8，JSON.parse 不接受 BOM。
+		return parse((await readFile(path, "utf8")).replace(/^﻿/, ""));
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		console.warn(`\n[提示词] 读取 ${path} 失败：${reason}`);
+		return undefined;
+	}
+}
+
+function renderPrompt(template: string, profile: Profile | undefined): string {
+	const values: Record<string, string> = {
+		owner_name: text(profile?.basic?.name) ?? "主人",
+		profile: profile ? JSON.stringify(profile, null, 2) : "（暂无）",
+		timezone: timezoneOf(profile),
+		quiet_hours: text(profile?.routine?.quiet_hours) ?? "未设置",
+	};
+	// 一次替换完：画像内容里即使写了 {{timezone}} 这样的字样，也不会被再替换一遍。
+	return template.replace(/\{\{(\w+)\}\}/g, (placeholder, name: string) => values[name] ?? placeholder);
+}
+
+function renderTurnContext(profile: Profile | undefined): string {
+	const timezone = timezoneOf(profile);
+	const now = new Intl.DateTimeFormat("zh-CN", {
+		timeZone: timezone,
+		dateStyle: "full",
+		timeStyle: "short",
+		hourCycle: "h23",
+	}).format(new Date());
+	return `<turn_context>\n当前时间：${now}（${timezone}）\n</turn_context>`;
+}
+
+function timezoneOf(profile: Profile | undefined): string {
+	const timezone = text(profile?.basic?.timezone);
+	const fallback = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	if (!timezone) return fallback;
+	try {
+		new Intl.DateTimeFormat("zh-CN", { timeZone: timezone });
+		return timezone;
+	} catch {
+		return fallback;
+	}
+}
+
+function text(value: unknown): string | undefined {
+	return typeof value === "string" && value.trim() ? value : undefined;
+}

@@ -5,7 +5,7 @@ import { type ConfirmToolCall, decideToolCall, type TieredTool, type ToolDecisio
 export interface ToolSecurityOptions {
 	tools: TieredTool[];
 	logsDir: string;
-	/** L2 工具的确认渠道。飞书确认卡片做好之前没有，L2 工具一律拦截。 */
+	/** L2 工具的确认渠道。聊天渠道定下来之前没有，L2 工具一律拦截。 */
 	confirm?: ConfirmToolCall;
 }
 
