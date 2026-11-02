@@ -1,0 +1,235 @@
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export const MEMORY_TYPES = ["偏好", "事件", "决定", "事实", "人物"] as const;
+export type MemoryType = (typeof MEMORY_TYPES)[number];
+
+const MEMORY_STATUSES = ["生效", "已作废"] as const;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
+
+export interface Memory {
+	id: string;
+	content: string;
+	type: MemoryType;
+	status: MemoryStatus;
+	source: string;
+	importance: number;
+	invalidatedAt?: string;
+	reason?: string;
+	replacedBy?: string;
+}
+
+export interface NewMemory {
+	content: string;
+	type: MemoryType;
+	source: string;
+	importance?: number;
+}
+
+export interface Invalidation {
+	reason: string;
+	replacedBy?: string;
+}
+
+const DEFAULT_IMPORTANCE = 3;
+
+/** 读出所有记忆，包括已作废的。写坏的小节只告警并跳过，不影响其他记忆。 */
+export async function readMemories(dir: string): Promise<Memory[]> {
+	const memories: Memory[] = [];
+	for (const file of await listMemoryFiles(dir)) {
+		const lines = splitLines(await readFile(join(dir, file), "utf8"));
+		for (const section of findSections(lines)) {
+			const memory = parseSection(lines, section);
+			if (memory) memories.push(memory);
+			else console.warn(`[记忆] ${file} 里的 ${section.id} 格式不对，已跳过`);
+		}
+	}
+	return memories;
+}
+
+/** 新增一条记忆并自动编号，追加到对应类型的文件末尾。 */
+export function addMemory(dir: string, input: NewMemory): Promise<Memory> {
+	return enqueue(async () => {
+		const content = singleLine(input.content);
+		const source = singleLine(input.source);
+		const importance = input.importance ?? DEFAULT_IMPORTANCE;
+		if (!content) throw new Error("记忆内容不能为空");
+		if (!isMemoryType(input.type)) throw new Error(`记忆类型只能是 ${MEMORY_TYPES.join("、")}`);
+		if (!isValidImportance(importance)) throw new Error("importance 必须是 1 到 5 的整数");
+
+		await mkdir(dir, { recursive: true });
+		const id = await nextId(dir);
+		const path = join(dir, `${input.type}.md`);
+		const raw = await readFile(path, "utf8").catch(ignoreMissing);
+		const eol = detectEol(raw);
+		const block = [
+			`## ${id} ${content}`,
+			`- type: ${input.type}`,
+			"- status: 生效",
+			`- source: ${source}`,
+			`- importance: ${importance}`,
+			"",
+		].join(eol);
+		const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
+		await writeAtomic(path, raw + separator + block);
+		return { id, content, type: input.type, status: "生效", source, importance };
+	});
+}
+
+/** 作废一条记忆：只改状态并记下原因，不删除，也不动文件里的其他内容。 */
+export function invalidateMemory(dir: string, id: string, invalidation: Invalidation): Promise<Memory> {
+	return enqueue(async () => {
+		const reason = singleLine(invalidation.reason);
+		const replacedBy = invalidation.replacedBy;
+		if (!reason) throw new Error("作废原因不能为空");
+		if (replacedBy === id) throw new Error("记忆不能被自己取代");
+
+		const memories = await readMemories(dir);
+		const target = memories.find((memory) => memory.id === id);
+		if (!target) throw new Error(`找不到记忆 ${id}`);
+		if (target.status === "已作废") throw new Error(`记忆 ${id} 已经作废了`);
+		if (replacedBy && !memories.some((memory) => memory.id === replacedBy && memory.status === "生效")) {
+			throw new Error(`取代它的记忆 ${replacedBy} 不存在或已作废`);
+		}
+
+		const invalidatedAt = new Date().toLocaleDateString("sv");
+		const added = [`- invalidated_at: ${invalidatedAt}`, `- reason: ${reason}`];
+		if (replacedBy) added.push(`- replaced_by: ${replacedBy}`);
+		await rewriteSection(dir, id, added);
+		return { ...target, status: "已作废", invalidatedAt, reason, replacedBy };
+	});
+}
+
+// 编号是“先读最大值再写入”，两个写入同时进行会拿到同一个编号，所以排队执行。
+let queue: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+	const result = queue.then(task);
+	queue = result.catch(() => undefined);
+	return result;
+}
+
+async function listMemoryFiles(dir: string): Promise<string[]> {
+	const entries = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === "ENOENT") return [];
+		throw error;
+	});
+	return entries.filter((entry) => entry.endsWith(".md")).sort();
+}
+
+// 已作废和格式不对的小节也占编号，同一个编号不能指向两条不同的记忆。
+async function nextId(dir: string): Promise<string> {
+	let max = 0;
+	for (const file of await listMemoryFiles(dir)) {
+		const lines = splitLines(await readFile(join(dir, file), "utf8"));
+		for (const { id } of findSections(lines)) max = Math.max(max, Number(id.slice(1)));
+	}
+	return `m${String(max + 1).padStart(3, "0")}`;
+}
+
+async function rewriteSection(dir: string, id: string, added: string[]): Promise<void> {
+	for (const file of await listMemoryFiles(dir)) {
+		const path = join(dir, file);
+		const raw = await readFile(path, "utf8");
+		const lines = splitLines(raw);
+		const section = findSections(lines).find((candidate) => candidate.id === id);
+		if (!section) continue;
+
+		let lastField = section.start;
+		for (let i = section.start + 1; i < section.end; i++) {
+			const field = lines[i].match(FIELD);
+			if (!field) continue;
+			lastField = i;
+			if (field[1] === "status") lines[i] = "- status: 已作废";
+		}
+		lines.splice(lastField + 1, 0, ...added);
+		await writeAtomic(path, lines.join(detectEol(raw)));
+		return;
+	}
+}
+
+interface Section {
+	id: string;
+	content: string;
+	start: number;
+	end: number;
+}
+
+const HEADING = /^﻿?## (m\d+)\s+(.*)$/;
+const ANY_HEADING = /^﻿?#{1,2} /;
+const FIELD = /^- ([a-z_]+):\s*(.*)$/;
+
+function findSections(lines: string[]): Section[] {
+	const sections: Section[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const match = lines[i].match(HEADING);
+		if (!match) continue;
+		let end = i + 1;
+		while (end < lines.length && !ANY_HEADING.test(lines[end])) end++;
+		sections.push({ id: match[1], content: match[2].trim(), start: i, end });
+	}
+	return sections;
+}
+
+function parseSection(lines: string[], section: Section): Memory | undefined {
+	const fields = new Map<string, string>();
+	for (const line of lines.slice(section.start + 1, section.end)) {
+		const field = line.match(FIELD);
+		if (field) fields.set(field[1], field[2].trim());
+	}
+
+	const type = fields.get("type");
+	const status = fields.get("status");
+	const importance = Number(fields.get("importance") ?? DEFAULT_IMPORTANCE);
+	if (!isMemoryType(type) || !isMemoryStatus(status) || !isValidImportance(importance)) return undefined;
+
+	return {
+		id: section.id,
+		content: section.content,
+		type,
+		status,
+		source: fields.get("source") ?? "",
+		importance,
+		invalidatedAt: fields.get("invalidated_at"),
+		reason: fields.get("reason"),
+		replacedBy: fields.get("replaced_by"),
+	};
+}
+
+function isMemoryType(value: unknown): value is MemoryType {
+	return MEMORY_TYPES.includes(value as MemoryType);
+}
+
+function isMemoryStatus(value: unknown): value is MemoryStatus {
+	return MEMORY_STATUSES.includes(value as MemoryStatus);
+}
+
+function isValidImportance(value: number): boolean {
+	return Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
+// 换行会破坏文件结构，还可能借内容伪造出一条新记忆或改掉状态。
+function singleLine(text: string): string {
+	return text.replace(/\s+/g, " ").trim();
+}
+
+function splitLines(raw: string): string[] {
+	return raw.split(/\r?\n/);
+}
+
+// 主人可能用记事本改过文件，沿用文件原有的换行方式，Git 里才不会整个文件都显示被改。
+function detectEol(raw: string): string {
+	return raw.includes("\r\n") ? "\r\n" : "\n";
+}
+
+function ignoreMissing(error: NodeJS.ErrnoException): string {
+	if (error.code === "ENOENT") return "";
+	throw error;
+}
+
+// 文件是记忆的正本，先写临时文件再改名，写到一半崩溃也不会留下半个文件。
+async function writeAtomic(path: string, content: string): Promise<void> {
+	const temp = `${path}.tmp`;
+	await writeFile(temp, content, "utf8");
+	await rename(temp, path);
+}

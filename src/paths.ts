@@ -4,3 +4,4 @@ import { join, resolve } from "node:path";
 export const DATA_DIR = process.env.PA_DATA_DIR ?? resolve(import.meta.dirname, "../../data");
 export const PROFILE_PATH = join(DATA_DIR, "profile.json");
 export const SESSIONS_DIR = join(DATA_DIR, "sessions");
+export const MEMORIES_DIR = join(DATA_DIR, "memories");

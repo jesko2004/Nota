@@ -10,7 +10,8 @@
 		"dev": "tsx src/hello.ts",
 		"chat": "tsx src/main.ts",
 		"test": "tsx --test src/**/*.test.ts",
-		"typecheck": "tsc"
+		"typecheck": "tsc",
+		"memory:demo": "tsx src/memory/demo.ts"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.6",
