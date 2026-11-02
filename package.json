@@ -12,7 +12,8 @@
 		"test": "tsx --test src/**/*.test.ts",
 		"typecheck": "tsc",
 		"memory:demo": "tsx src/memory/demo.ts",
-		"security:demo": "tsx src/security/demo.ts"
+		"security:demo": "tsx src/security/demo.ts",
+		"eval": "tsx src/eval/run.ts"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.6",

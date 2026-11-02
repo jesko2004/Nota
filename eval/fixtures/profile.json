@@ -1,0 +1,7 @@
+{
+	"basic": { "name": "小明", "city": "杭州", "timezone": "Asia/Shanghai", "language": "zh-CN" },
+	"preferences": { "food": ["不吃香菜"], "reply_style": "简洁，多用生活例子" },
+	"routine": { "quiet_hours": "23:00-08:00" },
+	"people": [],
+	"goals": []
+}

@@ -1,28 +1,16 @@
 import { createInterface } from "node:readline";
-import {
-	createAgentSession,
-	DefaultResourceLoader,
-	getAgentDir,
-	ModelRuntime,
-	SessionManager,
-} from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAssistantSession, DEFAULT_MODEL, pickModel } from "./agent.ts";
 import { createConversation } from "./conversation.ts";
-import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
-import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import { createMemoryExtractor, type ExtractionSummary } from "./memory/extraction.ts";
 import { createMemoryRepository } from "./memory/repository.ts";
 import { createOneShotCompletion } from "./one-shot.ts";
 import { EXTRACT_PROMPT_PATH, LOGS_DIR, MEMORIES_DIR, PROFILE_PATH, SESSIONS_DIR, SYSTEM_PROMPT_PATH } from "./paths.ts";
-import type { TieredTool } from "./security/tiers.ts";
-import { createMemoryTools } from "./tools/memory.ts";
 
 const DAILY_CUT_HOUR = Number(process.env.PA_DAILY_CUT_HOUR ?? 4);
 const EXTRACT_TIMEOUT_MS = 90_000;
-
-// 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
-const memories = createMemoryRepository(MEMORIES_DIR);
-const TOOLS: TieredTool[] = createMemoryTools(memories);
+const MODEL_SPEC = process.env.PA_MODEL ?? DEFAULT_MODEL;
 
 try {
 	process.loadEnvFile(".env");
@@ -32,14 +20,14 @@ try {
 }
 
 const modelRuntime = await ModelRuntime.create();
-const available = await modelRuntime.getAvailable();
-const model = available.find((m) => m.provider === "deepseek" && m.id.includes("flash"));
+const model = await pickModel(modelRuntime, MODEL_SPEC);
 if (!model) {
-	console.error("找不到可用的 DeepSeek Flash 模型。请检查 .env 里的 DEEPSEEK_API_KEY。");
+	console.error(`找不到可用的模型 ${MODEL_SPEC}。请检查 .env 里的 API key。`);
 	process.exit(1);
 }
 
 const cwd = process.cwd();
+const memories = createMemoryRepository(MEMORIES_DIR);
 
 const extractMemories = createMemoryExtractor({
 	memoriesDir: MEMORIES_DIR,
@@ -64,26 +52,16 @@ function describeExtraction({ added, updated, invalidated }: ExtractionSummary):
 }
 
 async function createSession() {
-	const resourceLoader = new DefaultResourceLoader({
-		cwd,
-		agentDir: getAgentDir(),
-		// AGENTS.md 是写给编程助手的项目规则，不属于私人助理。
-		noContextFiles: true,
-		extensionFactories: [
-			createAssistantPromptExtension({ profilePath: PROFILE_PATH, promptPath: SYSTEM_PROMPT_PATH, memories }),
-			createToolSecurityExtension({ tools: TOOLS, logsDir: LOGS_DIR }),
-			createExtractBeforeCompactExtension(extractMemories),
-		],
-	});
-	await resourceLoader.reload();
-
-	const { session } = await createAgentSession({
-		cwd,
-		model,
+	const session = await createAssistantSession({
+		model: model as NonNullable<typeof model>,
 		modelRuntime,
-		resourceLoader,
-		tools: TOOLS.map((tool) => tool.definition.name),
+		cwd,
+		profilePath: PROFILE_PATH,
+		promptPath: SYSTEM_PROMPT_PATH,
+		logsDir: LOGS_DIR,
+		memories,
 		sessionManager: SessionManager.create(cwd, SESSIONS_DIR),
+		extraExtensions: [createExtractBeforeCompactExtension(extractMemories)],
 	});
 
 	session.subscribe((event) => {

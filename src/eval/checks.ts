@@ -1,0 +1,60 @@
+import type { Memory } from "../memory/store.ts";
+
+/** 一道实测题。所有检查都是自动规则，回答好不好还要人看。 */
+export interface EvalTask {
+	id: string;
+	/** 这道题想测什么。 */
+	note: string;
+	prompt: string;
+	/** 回答必须匹配的正则。{{weekday}} 会换成今天是星期几。 */
+	mustMatch?: string[];
+	mustNotMatch?: string[];
+	/** 必须调用过的工具。 */
+	tools?: string[];
+	/** 结束后必须已作废的记忆编号。 */
+	invalidated?: string[];
+	/** 结束后必须有一条生效记忆匹配。 */
+	memoryMatch?: string;
+	/** 结束后不能有任何记忆匹配，包括已作废的。 */
+	memoryNotMatch?: string;
+}
+
+export interface EvalOutcome {
+	answer: string;
+	tools: string[];
+	memories: Memory[];
+}
+
+/** 逐条检查，返回没通过的项。空数组表示全部通过。 */
+export function findFailures(task: EvalTask, outcome: EvalOutcome, now = new Date()): string[] {
+	const failures: string[] = [];
+	const pattern = (source: string) => new RegExp(source.replaceAll("{{weekday}}", weekdayOf(now)));
+
+	for (const source of task.mustMatch ?? []) {
+		if (!pattern(source).test(outcome.answer)) failures.push(`回答应该包含 ${source}`);
+	}
+	for (const source of task.mustNotMatch ?? []) {
+		if (pattern(source).test(outcome.answer)) failures.push(`回答不该包含 ${source}`);
+	}
+	for (const tool of task.tools ?? []) {
+		if (!outcome.tools.includes(tool)) failures.push(`应该调用 ${tool}`);
+	}
+	for (const id of task.invalidated ?? []) {
+		const memory = outcome.memories.find((item) => item.id === id);
+		if (memory?.status !== "invalidated") failures.push(`${id} 应该被作废`);
+	}
+	if (task.memoryMatch) {
+		const matcher = pattern(task.memoryMatch);
+		const found = outcome.memories.some((item) => item.status === "active" && matcher.test(item.content));
+		if (!found) failures.push(`应该记下 ${task.memoryMatch}`);
+	}
+	if (task.memoryNotMatch) {
+		const matcher = pattern(task.memoryNotMatch);
+		if (outcome.memories.some((item) => matcher.test(item.content))) failures.push(`不该记下 ${task.memoryNotMatch}`);
+	}
+	return failures;
+}
+
+function weekdayOf(date: Date): string {
+	return `(星期|周)${"日一二三四五六"[date.getDay()]}`;
+}

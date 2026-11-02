@@ -1,0 +1,69 @@
+import {
+	type CreateAgentSessionOptions,
+	createAgentSession,
+	DefaultResourceLoader,
+	getAgentDir,
+	type ExtensionFactory,
+	type ModelRuntime,
+	type SessionManager,
+} from "@earendil-works/pi-coding-agent";
+import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
+import { createToolSecurityExtension } from "./extensions/tool-security.ts";
+import type { MemoryRepository } from "./memory/repository.ts";
+import type { TieredTool } from "./security/tiers.ts";
+import { createMemoryTools } from "./tools/memory.ts";
+
+export type AssistantModel = NonNullable<CreateAgentSessionOptions["model"]>;
+
+export interface AssistantSessionOptions {
+	model: AssistantModel;
+	modelRuntime: ModelRuntime;
+	cwd: string;
+	profilePath: string;
+	promptPath: string;
+	logsDir: string;
+	memories: MemoryRepository;
+	sessionManager: SessionManager;
+	extraExtensions?: ExtensionFactory[];
+}
+
+/** 创建一个助理会话：私人助理提示词、带级别的工具和审计都在这里装好。聊天、实测和以后的渠道共用。 */
+export async function createAssistantSession(options: AssistantSessionOptions) {
+	// 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
+	const tools: TieredTool[] = createMemoryTools(options.memories);
+
+	const resourceLoader = new DefaultResourceLoader({
+		cwd: options.cwd,
+		agentDir: getAgentDir(),
+		// AGENTS.md 是写给编程助手的项目规则，不属于私人助理。
+		noContextFiles: true,
+		extensionFactories: [
+			createAssistantPromptExtension({
+				profilePath: options.profilePath,
+				promptPath: options.promptPath,
+				memories: options.memories,
+			}),
+			createToolSecurityExtension({ tools, logsDir: options.logsDir }),
+			...(options.extraExtensions ?? []),
+		],
+	});
+	await resourceLoader.reload();
+
+	const { session } = await createAgentSession({
+		cwd: options.cwd,
+		model: options.model,
+		modelRuntime: options.modelRuntime,
+		resourceLoader,
+		tools: tools.map((tool) => tool.definition.name),
+		sessionManager: options.sessionManager,
+	});
+	return session;
+}
+
+/** 按“provider/id”找可用的模型，比如 deepseek/deepseek-flash。找不到返回 undefined。 */
+export async function pickModel(modelRuntime: ModelRuntime, spec: string): Promise<AssistantModel | undefined> {
+	const available = await modelRuntime.getAvailable();
+	return available.find((model) => `${model.provider}/${model.id}` === spec);
+}
+
+export const DEFAULT_MODEL = "deepseek/deepseek-flash";
