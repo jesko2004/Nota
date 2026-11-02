@@ -119,7 +119,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				},
 			}),
 		);
-		await channel.send(result);
+		if (result) await channel.send(result);
 	};
 
 	const handleChat = async (text: string, channel: Channel) => {
@@ -167,10 +167,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 					return;
 				}
 				const answer = await askChannel(channel, { question: `要作废“${target.content}”吗？` }, options.confirmTimeoutMs);
-				if (answer !== "approved") {
-					await channel.send("没有作废。");
-					return;
-				}
+				if (answer !== "approved") return;
 				const memory = await conversation.exclusive(() => memories.invalidate(id, { reason: "用户点了作废" }));
 				undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
 				undoNotices.push(`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`);

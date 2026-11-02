@@ -197,12 +197,12 @@ test("作废前先问清楚；不同意或超时就不动", async () => {
 	app.answer = "rejected";
 	await assistant.forgetMemory("m001", app);
 	assert.equal(app.asked[0].question, "要作废“喜欢喝茶”吗？");
-	assert.equal(app.sent.at(-1), "没有作废。");
+	assert.deepEqual(app.sent, []);
 	assert.equal((await memories.read())[0].status, "active");
 
 	app.answer = "never";
 	await assistant.forgetMemory("m001", app);
-	assert.equal(app.sent.at(-1), "没有作废。");
+	assert.deepEqual(app.sent, []);
 	assert.equal((await memories.read())[0].status, "active");
 });
 
@@ -243,7 +243,7 @@ test("/undo 通过渠道确认：按钮拒绝就不撤销，问题里不带 y/n"
 	await memories.add({ content: "喜欢喝茶", type: "preference", source: "s" });
 	app.answer = "rejected";
 	await assistant.handleMessage("/undo", app);
-	assert.deepEqual(app.sent, ["没有撤销。"]);
+	assert.deepEqual(app.sent, []);
 	assert.equal(app.asked[0].question, "要撤销“新增 m001 「喜欢喝茶」”吗？");
 	assert.equal((await memories.read()).length, 1);
 });

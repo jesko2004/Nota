@@ -104,7 +104,7 @@ test("/undo 让文件恢复原样，并留下一条撤销记录", async () => {
 test("/undo 先问清撤销哪一条，说法去掉会话编号；不同意就不动", async () => {
 	await add("喜欢喝茶");
 	answer = false;
-	assert.equal(await runCommand("/undo", context), "没有撤销。");
+	assert.equal(await runCommand("/undo", context), "");
 	assert.deepEqual(questions, ["要撤销“新增 m001 「喜欢喝茶」”吗？"]);
 	assert.equal((await memories.read()).length, 1);
 	assert.deepEqual(undone, []);

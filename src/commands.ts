@@ -21,7 +21,7 @@ export const COMMAND_HELP = [
 	"exit 退出",
 ].join("\n");
 
-/** 处理用户的命令，这些不发给模型。和具体渠道无关，返回要显示的文字。 */
+/** 处理用户的命令，这些不发给模型。和具体渠道无关，返回要显示的文字；用户取消时返回空，什么都不用说。 */
 export async function runCommand(line: string, context: CommandContext): Promise<string> {
 	const [name, ...rest] = line.trim().split(/\s+/);
 	const argument = rest.join(" ");
@@ -57,7 +57,7 @@ async function undo({ memoriesDir, confirm, onUndone }: CommandContext): Promise
 	const change = await findLastMemoryChange(memoriesDir);
 	if (!change) return "没有可以撤销的记忆变化。";
 	const description = describeMemoryChange(change.subject);
-	if (!(await confirm(`要撤销“${description}”吗？`))) return "没有撤销。";
+	if (!(await confirm(`要撤销“${description}”吗？`))) return "";
 	await undoMemoryChange(memoriesDir, change);
 	onUndone(description);
 	return `已撤销：${description}`;
