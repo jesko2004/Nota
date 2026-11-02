@@ -31,6 +31,12 @@ export interface Invalidation {
 	replacedBy?: string;
 }
 
+export type MemoryChange =
+	| { kind: "added"; file: string; memory: Memory }
+	| { kind: "invalidated"; file: string; memory: Memory };
+
+export type MemoryChangeHandler = (change: MemoryChange) => Promise<void>;
+
 const DEFAULT_IMPORTANCE = 3;
 
 /** 读出所有记忆，包括已作废的。写坏的小节只告警并跳过，不影响其他记忆。 */
@@ -47,8 +53,8 @@ export async function readMemories(dir: string): Promise<Memory[]> {
 	return memories;
 }
 
-/** 新增一条记忆并自动编号，追加到对应类型的文件末尾。 */
-export function addMemory(dir: string, input: NewMemory): Promise<Memory> {
+/** 新增一条记忆并自动编号，追加到对应类型的文件末尾。onChange 在排队期间执行，下一个写入会等它结束。 */
+export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChangeHandler): Promise<Memory> {
 	return enqueue(async () => {
 		const content = singleLine(input.content);
 		const source = singleLine(input.source);
@@ -59,7 +65,8 @@ export function addMemory(dir: string, input: NewMemory): Promise<Memory> {
 
 		await mkdir(dir, { recursive: true });
 		const id = await nextId(dir);
-		const path = join(dir, `${input.type}.md`);
+		const file = `${input.type}.md`;
+		const path = join(dir, file);
 		const raw = await readFile(path, "utf8").catch(ignoreMissing);
 		const eol = detectEol(raw);
 		const block = [
@@ -72,12 +79,19 @@ export function addMemory(dir: string, input: NewMemory): Promise<Memory> {
 		].join(eol);
 		const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
 		await writeAtomic(path, raw + separator + block);
-		return { id, content, type: input.type, status: "生效", source, importance };
+		const memory: Memory = { id, content, type: input.type, status: "生效", source, importance };
+		await onChange?.({ kind: "added", file, memory });
+		return memory;
 	});
 }
 
 /** 作废一条记忆：只改状态并记下原因，不删除，也不动文件里的其他内容。 */
-export function invalidateMemory(dir: string, id: string, invalidation: Invalidation): Promise<Memory> {
+export function invalidateMemory(
+	dir: string,
+	id: string,
+	invalidation: Invalidation,
+	onChange?: MemoryChangeHandler,
+): Promise<Memory> {
 	return enqueue(async () => {
 		const reason = singleLine(invalidation.reason);
 		const replacedBy = invalidation.replacedBy;
@@ -95,8 +109,10 @@ export function invalidateMemory(dir: string, id: string, invalidation: Invalida
 		const invalidatedAt = new Date().toLocaleDateString("sv");
 		const added = [`- invalidated_at: ${invalidatedAt}`, `- reason: ${reason}`];
 		if (replacedBy) added.push(`- replaced_by: ${replacedBy}`);
-		await rewriteSection(dir, id, added);
-		return { ...target, status: "已作废", invalidatedAt, reason, replacedBy };
+		const file = await rewriteSection(dir, id, added);
+		const memory: Memory = { ...target, status: "已作废", invalidatedAt, reason, replacedBy };
+		await onChange?.({ kind: "invalidated", file, memory });
+		return memory;
 	});
 }
 
@@ -127,7 +143,7 @@ async function nextId(dir: string): Promise<string> {
 	return `m${String(max + 1).padStart(3, "0")}`;
 }
 
-async function rewriteSection(dir: string, id: string, added: string[]): Promise<void> {
+async function rewriteSection(dir: string, id: string, added: string[]): Promise<string> {
 	for (const file of await listMemoryFiles(dir)) {
 		const path = join(dir, file);
 		const raw = await readFile(path, "utf8");
@@ -144,8 +160,9 @@ async function rewriteSection(dir: string, id: string, added: string[]): Promise
 		}
 		lines.splice(lastField + 1, 0, ...added);
 		await writeAtomic(path, lines.join(detectEol(raw)));
-		return;
+		return file;
 	}
+	throw new Error(`找不到记忆 ${id}`);
 }
 
 interface Section {

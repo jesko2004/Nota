@@ -1,26 +1,38 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addMemory, invalidateMemory, readMemories } from "./store.ts";
+import { promisify } from "node:util";
+import { createMemoryRepository } from "./repository.ts";
 
-// 在临时文件夹里演示，不碰真实的 data/memories。
-const dir = await mkdtemp(join(tmpdir(), "pa-memory-demo-"));
+const run = promisify(execFile);
+
+// 在临时的 Git 仓库里演示，不碰真实的 data 仓库。
+const repo = await mkdtemp(join(tmpdir(), "pa-memory-demo-"));
+const dir = join(repo, "memories");
 const source = `演示，${new Date().toLocaleDateString("sv")}`;
 
 try {
-	const boston = await addMemory(dir, { content: "住在波士顿", type: "事实", source });
-	await addMemory(dir, { content: "不吃香菜", type: "偏好", source, importance: 4 });
-	const shanghai = await addMemory(dir, { content: "住在上海", type: "事实", source });
-	await invalidateMemory(dir, boston.id, { reason: "搬家了", replacedBy: shanghai.id });
+	await mkdir(dir);
+	await run("git", ["init", "-q"], { cwd: repo });
+	const memories = createMemoryRepository(dir);
+
+	const boston = await memories.add({ content: "住在波士顿", type: "事实", source });
+	await memories.add({ content: "不吃香菜", type: "偏好", source, importance: 4 });
+	const shanghai = await memories.add({ content: "住在上海", type: "事实", source });
+	await memories.invalidate(boston.id, { reason: "搬家了", replacedBy: shanghai.id });
 
 	for (const file of await readdir(dir)) {
 		console.log(`===== ${file} =====\n${await readFile(join(dir, file), "utf8")}`);
 	}
 
 	console.log("===== 现在生效的记忆 =====");
-	for (const memory of await readMemories(dir)) {
+	for (const memory of await memories.read()) {
 		if (memory.status === "生效") console.log(`[${memory.id}] ${memory.content}（${memory.type}）`);
 	}
+
+	const { stdout } = await run("git", ["log", "--format=%s"], { cwd: repo });
+	console.log(`\n===== Git 历史（最新的在最上面）=====\n${stdout}`);
 } finally {
-	await rm(dir, { recursive: true, force: true });
+	await rm(repo, { recursive: true, force: true });
 }
