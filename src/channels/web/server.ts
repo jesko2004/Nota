@@ -161,6 +161,8 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		if (!isAllowedHost(req.headers.host, actualPort, options.allowedHosts)) return respond(res, 403, { error: "不允许的访问地址" });
 
 		const path = new URL(req.url ?? "/", "http://localhost").pathname;
+		// 给容器的健康检查用，不含任何数据。
+		if (req.method === "GET" && path === "/health") return respond(res, 200, { ok: true });
 		const file = PUBLIC_FILES[path];
 		if (req.method === "GET" && file) {
 			res.writeHead(200, { "Content-Type": file.type });

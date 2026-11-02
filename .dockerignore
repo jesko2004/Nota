@@ -1,0 +1,9 @@
+node_modules
+.git
+.env
+.web-token
+eval
+docs
+*.bat
+Dockerfile
+docker-compose.yml

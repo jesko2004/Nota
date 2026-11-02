@@ -1,0 +1,19 @@
+services:
+  assistant:
+    build: .
+    restart: unless-stopped
+    # 退出前要整理记忆，多给点时间。
+    stop_grace_period: 2m
+    env_file: .env
+    ports:
+      # 只开放给服务器本机，从外面通过 SSH 隧道或 Tailscale 访问，详见 docs/deploy.md。
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - assistant-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  assistant-data:

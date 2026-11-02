@@ -21,6 +21,7 @@ const assistant: Assistant = {
 	async forgetMemory(id) {
 		forgotten.push(id);
 	},
+	exclusive: (task) => task(),
 	async close() {},
 };
 
@@ -102,6 +103,12 @@ test("页面不用口令就能打开，但不含数据，并且带安全响应�
 	assert.equal(response.headers.get("x-frame-options"), "DENY");
 });
 
+test("健康检查不用口令，也不含数据", async () => {
+	const response = await fetch(`${base}/health`);
+	assert.equal(response.status, 200);
+	assert.deepEqual(await response.json(), { ok: true });
+});
+
 test("页面脚本和样式能取到，其他路径取不到", async () => {
 	assert.equal((await fetch(`${base}/page.js`)).status, 200);
 	assert.equal((await fetch(`${base}/page.css`)).status, 200);
@@ -129,6 +136,23 @@ test("拒绝别的网站发来的请求，即使带着口令", async () => {
 test("拒绝不认识的 Host，防止 DNS 重绑定；名单里的放行", async () => {
 	assert.equal(await rawGet({ Host: "evil.example", ...auth }), 403);
 	assert.equal(await rawGet({ Host: `localhost:${port}`, Authorization: "" }), 401);
+});
+
+test("上云后用地址访问：只放行名单里的 Host", async () => {
+	const remote = createWebChannel({ assistant, token: TOKEN, host: "127.0.0.1", port: 0, allowedHosts: ["100.64.0.1:8765"] });
+	const remotePort = await remote.listen();
+	const status = (host: string) =>
+		new Promise<number>((resolve, reject) => {
+			const req = request({ host: "127.0.0.1", port: remotePort, path: "/health", headers: { Host: host } }, (res) => {
+				res.resume();
+				resolve(res.statusCode ?? 0);
+			});
+			req.on("error", reject);
+			req.end();
+		});
+	assert.equal(await status("100.64.0.1:8765"), 200);
+	assert.equal(await status("100.64.0.2:8765"), 403);
+	await remote.close();
 });
 
 test("只接受 JSON，普通表单发不进来；内容太大或不合法都拒绝", async () => {

@@ -31,6 +31,8 @@ export interface Assistant {
 	handleMessage(text: string, channel: Channel): Promise<void>;
 	/** 作废一条记忆，用于渠道上的“作废”按钮。结果发回 channel。 */
 	forgetMemory(id: string, channel: Channel): Promise<void>;
+	/** 排队执行一件事，不和对话同时进行。比如备份不能和正在写记忆的提炼同时跑。 */
+	exclusive<T>(task: () => Promise<T>): Promise<T>;
 	/** 结束当前对话并收尾。 */
 	close(): Promise<void>;
 }
@@ -176,6 +178,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				await channel.send(`作废失败：${error instanceof Error ? error.message : String(error)}`);
 			}
 		},
+		exclusive: (task) => conversation.exclusive(task),
 		close: () => conversation.close(),
 	};
 }

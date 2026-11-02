@@ -8,6 +8,11 @@ import { createWebChannel } from "./channels/web/server.ts";
 const TOKEN_FILE = ".web-token";
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1"];
 
+// 下面几个设置可能写在 .env 里，要先读。startAssistant 还会读一次，没有影响。
+try {
+	process.loadEnvFile(".env");
+} catch {}
+
 const host = process.env.PA_WEB_HOST ?? "127.0.0.1";
 const port = Number(process.env.PA_WEB_PORT ?? 8765);
 const allowedHosts = (process.env.PA_WEB_ALLOWED_HOSTS ?? "").split(",").filter(Boolean);
@@ -28,7 +33,8 @@ try {
 	const actualPort = await channel.listen();
 	const url = `http://${linkHost}:${actualPort}/#token=${token}`;
 	console.log(`已连接 ${modelName}。`);
-	console.log(`网页地址：${url}`);
+	// 口令是自己设的就不打印：服务器上的日志可能被别人看到。
+	console.log(`网页地址：${process.env.PA_WEB_TOKEN ? `http://${linkHost}:${actualPort}/` : url}`);
 	console.log("关闭助理：在这个窗口按 Ctrl+C 或 Q，会先整理这段对话的记忆。");
 	if (shouldOpenBrowser) openBrowser(url);
 } catch (error) {

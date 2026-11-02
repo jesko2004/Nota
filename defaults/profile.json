@@ -1,0 +1,17 @@
+{
+	"basic": {
+		"name": "用户",
+		"city": "",
+		"timezone": "Asia/Shanghai",
+		"language": "zh-CN"
+	},
+	"preferences": {
+		"food": [],
+		"reply_style": "简洁，多用生活例子"
+	},
+	"routine": {
+		"quiet_hours": "23:00-08:00"
+	},
+	"people": [],
+	"goals": []
+}

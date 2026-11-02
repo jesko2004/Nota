@@ -19,6 +19,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 const assistant: Assistant = {
 	async forgetMemory() {},
+	exclusive: (task) => task(),
 	async handleMessage(text) {
 		handled.push(text);
 		await onMessage(text);
