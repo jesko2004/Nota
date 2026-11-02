@@ -17,9 +17,9 @@ try {
 	await run("git", ["init", "-q"], { cwd: repo });
 	const memories = createMemoryRepository(dir);
 
-	const boston = await memories.add({ content: "住在波士顿", type: "事实", source });
-	await memories.add({ content: "不吃香菜", type: "偏好", source, importance: 4 });
-	const shanghai = await memories.add({ content: "住在上海", type: "事实", source });
+	const boston = await memories.add({ content: "住在波士顿", type: "fact", source });
+	await memories.add({ content: "不吃香菜", type: "preference", source, importance: 4 });
+	const shanghai = await memories.add({ content: "住在上海", type: "fact", source });
 	await memories.invalidate(boston.id, { reason: "搬家了", replacedBy: shanghai.id });
 
 	for (const file of await readdir(dir)) {
@@ -28,7 +28,7 @@ try {
 
 	console.log("===== 现在生效的记忆 =====");
 	for (const memory of await memories.read()) {
-		if (memory.status === "生效") console.log(`[${memory.id}] ${memory.content}（${memory.type}）`);
+		if (memory.status === "active") console.log(`[${memory.id}] ${memory.content}（${memory.type}）`);
 	}
 
 	const { stdout } = await run("git", ["log", "--format=%s"], { cwd: repo });

@@ -1,10 +1,10 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export const MEMORY_TYPES = ["偏好", "事件", "决定", "事实", "人物"] as const;
+export const MEMORY_TYPES = ["preference", "event", "decision", "fact", "person"] as const;
 export type MemoryType = (typeof MEMORY_TYPES)[number];
 
-const MEMORY_STATUSES = ["生效", "已作废"] as const;
+const MEMORY_STATUSES = ["active", "invalidated"] as const;
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 
 export interface Memory {
@@ -72,14 +72,14 @@ export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChange
 		const block = [
 			`## ${id} ${content}`,
 			`- type: ${input.type}`,
-			"- status: 生效",
+			"- status: active",
 			`- source: ${source}`,
 			`- importance: ${importance}`,
 			"",
 		].join(eol);
 		const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
 		await writeAtomic(path, raw + separator + block);
-		const memory: Memory = { id, content, type: input.type, status: "生效", source, importance };
+		const memory: Memory = { id, content, type: input.type, status: "active", source, importance };
 		await onChange?.({ kind: "added", file, memory });
 		return memory;
 	});
@@ -101,8 +101,8 @@ export function invalidateMemory(
 		const memories = await readMemories(dir);
 		const target = memories.find((memory) => memory.id === id);
 		if (!target) throw new Error(`找不到记忆 ${id}`);
-		if (target.status === "已作废") throw new Error(`记忆 ${id} 已经作废了`);
-		if (replacedBy && !memories.some((memory) => memory.id === replacedBy && memory.status === "生效")) {
+		if (target.status === "invalidated") throw new Error(`记忆 ${id} 已经作废了`);
+		if (replacedBy && !memories.some((memory) => memory.id === replacedBy && memory.status === "active")) {
 			throw new Error(`取代它的记忆 ${replacedBy} 不存在或已作废`);
 		}
 
@@ -110,7 +110,7 @@ export function invalidateMemory(
 		const added = [`- invalidated_at: ${invalidatedAt}`, `- reason: ${reason}`];
 		if (replacedBy) added.push(`- replaced_by: ${replacedBy}`);
 		const file = await rewriteSection(dir, id, added);
-		const memory: Memory = { ...target, status: "已作废", invalidatedAt, reason, replacedBy };
+		const memory: Memory = { ...target, status: "invalidated", invalidatedAt, reason, replacedBy };
 		await onChange?.({ kind: "invalidated", file, memory });
 		return memory;
 	});
@@ -156,7 +156,7 @@ async function rewriteSection(dir: string, id: string, added: string[]): Promise
 			const field = lines[i].match(FIELD);
 			if (!field) continue;
 			lastField = i;
-			if (field[1] === "status") lines[i] = "- status: 已作废";
+			if (field[1] === "status") lines[i] = "- status: invalidated";
 		}
 		lines.splice(lastField + 1, 0, ...added);
 		await writeAtomic(path, lines.join(detectEol(raw)));

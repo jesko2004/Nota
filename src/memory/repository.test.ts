@@ -9,7 +9,7 @@ import { createMemoryRepository } from "./repository.ts";
 import type { NewMemory } from "./store.ts";
 
 const run = promisify(execFile);
-const coriander: NewMemory = { content: "不吃香菜", type: "偏好", source: "会话 s_0120，2026-10-03" };
+const coriander: NewMemory = { content: "不吃香菜", type: "preference", source: "会话 s_0120，2026-10-03" };
 
 let repo: string;
 let memoriesDir: string;
@@ -45,8 +45,8 @@ test("新增一条记忆就是一个提交，信息符合约定", async () => {
 
 test("作废也是一个提交，写明取代关系和原因", async () => {
 	const memories = createMemoryRepository(memoriesDir);
-	const old = await memories.add({ ...coriander, content: "住在波士顿", type: "事实" });
-	const current = await memories.add({ ...coriander, content: "住在上海", type: "事实" });
+	const old = await memories.add({ ...coriander, content: "住在波士顿", type: "fact" });
+	const current = await memories.add({ ...coriander, content: "住在上海", type: "fact" });
 	await memories.invalidate(old.id, { reason: "搬家了", replacedBy: current.id });
 	await memories.add({ ...coriander, content: "喜欢喝茶" });
 	const other = await memories.add({ ...coriander, content: "喜欢爬山" });
@@ -64,7 +64,7 @@ test("不会带上其他改动，包括已暂存的文件", async () => {
 
 	await createMemoryRepository(memoriesDir).add(coriander);
 
-	assert.equal(await git("-c", "core.quotepath=false", "show", "--format=", "--name-only", "HEAD"), "memories/偏好.md");
+	assert.equal(await git("show", "--format=", "--name-only", "HEAD"), "memories/preference.md");
 	assert.match(await git("status", "--porcelain"), /A {2}session\.jsonl/);
 	assert.match(await git("status", "--porcelain"), /\?\? profile\.json/);
 });
@@ -81,15 +81,15 @@ test("同时写入时每条记忆各有自己的提交", async () => {
 test("单独撤销最新的提交，文件恢复原样", async () => {
 	const memories = createMemoryRepository(memoriesDir);
 	await memories.add(coriander);
-	const before = await readFile(join(memoriesDir, "偏好.md"), "utf8");
+	const before = await readFile(join(memoriesDir, "preference.md"), "utf8");
 	const second = await memories.add({ ...coriander, content: "喜欢喝茶" });
 	await memories.invalidate(second.id, { reason: "记错了" });
 
 	await git("revert", "--no-edit", "HEAD");
-	assert.equal((await memories.read()).find((memory) => memory.id === second.id)?.status, "生效");
+	assert.equal((await memories.read()).find((memory) => memory.id === second.id)?.status, "active");
 	// 现在的历史（新到旧）：撤销作废、作废、新增“喜欢喝茶”、新增“不吃香菜”。
 	await git("revert", "--no-edit", "HEAD~2");
-	assert.equal(await readFile(join(memoriesDir, "偏好.md"), "utf8"), before);
+	assert.equal(await readFile(join(memoriesDir, "preference.md"), "utf8"), before);
 });
 
 test("不是 Git 仓库时，记忆照常写入，只给出提示", async (t) => {
