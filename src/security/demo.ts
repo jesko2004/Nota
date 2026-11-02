@@ -1,11 +1,11 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { createToolConfirm } from "../channel.ts";
+import { createTerminalChannel } from "../channels/terminal.ts";
 import { createToolSecurityExtension } from "../extensions/tool-security.ts";
-import { createTerminalConfirm } from "../terminal-confirm.ts";
 import { createFauxSession } from "../testing/faux-session.ts";
 import type { AuditEntry } from "./audit.ts";
 import type { TieredTool, ToolTier } from "./tiers.ts";
@@ -48,8 +48,8 @@ const script: [string, Record<string, string>][] = confirmOnly
 
 const dir = await mkdtemp(join(tmpdir(), "pa-security-demo-"));
 const logsDir = join(dir, "logs");
-const rl = confirmOnly ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
-const extension = createToolSecurityExtension({ tools, logsDir, confirm: rl && createTerminalConfirm(rl) });
+const terminal = confirmOnly ? createTerminalChannel() : undefined;
+const extension = createToolSecurityExtension({ tools, logsDir, confirm: terminal && createToolConfirm(() => terminal) });
 const active = [...tools.map((tool) => tool.definition.name), "read"];
 const harness = await createFauxSession(dir, [extension], active);
 
@@ -80,7 +80,7 @@ try {
 		console.log(lines.slice(0, 2).join("\n"));
 	}
 } finally {
-	rl?.close();
+	terminal?.close();
 	harness.dispose();
 	await rm(dir, { recursive: true, force: true });
 }

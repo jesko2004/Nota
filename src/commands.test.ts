@@ -105,7 +105,7 @@ test("/undo 先问清撤销哪一条，说法去掉会话编号；不同意就�
 	await add("喜欢喝茶");
 	answer = false;
 	assert.equal(await runCommand("/undo", context), "没有撤销。");
-	assert.deepEqual(questions, ["要撤销“新增 m001 「喜欢喝茶」”吗？(y/n) "]);
+	assert.deepEqual(questions, ["要撤销“新增 m001 「喜欢喝茶」”吗？"]);
 	assert.equal((await memories.read()).length, 1);
 	assert.deepEqual(undone, []);
 

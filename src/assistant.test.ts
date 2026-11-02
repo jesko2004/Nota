@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { promisify } from "node:util";
+import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { defineTool } from "@earendil-works/pi-coding-agent";
+import { type Assistant, createAssistant } from "./assistant.ts";
+import type { Channel, ConfirmRequest } from "./channel.ts";
+import { createToolSecurityExtension } from "./extensions/tool-security.ts";
+import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
+import { createMemoryRepository, type MemoryRepository } from "./memory/repository.ts";
+import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
+import { createFauxSession, type FauxSession } from "./testing/faux-session.ts";
+import { createMemoryTools } from "./tools/memory.ts";
+
+const run = promisify(execFile);
+
+/**
+ * 假聊天软件：和终端完全不同。不能边生成边更新，回复攒成一整条发；用按钮确认，不会打字回答。
+ * 助理的核心能用它正常工作，就说明核心没有偷偷依赖终端。
+ */
+class FakeChatApp implements Channel {
+	sent: string[] = [];
+	asked: ConfirmRequest[] = [];
+	answer: "approved" | "rejected" | "never" = "approved";
+
+	beginReply() {
+		let text = "";
+		return {
+			write: (delta: string) => {
+				text += delta;
+			},
+			end: async (footer?: string) => {
+				this.sent.push(footer ? `${text}\n---\n${footer}` : text);
+			},
+		};
+	}
+
+	async send(text: string) {
+		this.sent.push(text);
+	}
+
+	confirm(request: ConfirmRequest): Promise<"approved" | "rejected"> {
+		this.asked.push(request);
+		if (this.answer === "never") return new Promise(() => undefined);
+		return Promise.resolve(this.answer);
+	}
+}
+
+let repo: string;
+let memories: MemoryRepository;
+let app: FakeChatApp;
+let assistant: Assistant;
+let harnesses: FauxSession[];
+let ran: string[];
+let extracted: { undone: string[] | undefined; messages: number }[];
+let time: number;
+
+const memoriesDir = () => join(repo, "memories");
+
+function dangerousTool(): TieredTool {
+	return {
+		tier: "L2",
+		definition: defineTool({
+			name: "send_email",
+			label: "发邮件",
+			description: "测试用工具",
+			parameters: Type.Object({ to: Type.String(), password: Type.Optional(Type.String()) }),
+			async execute() {
+				ran.push("send_email");
+				return { content: [{ type: "text", text: "发出去了" }], details: {} };
+			},
+		}),
+	};
+}
+
+async function start(confirmTimeoutMs?: number) {
+	assistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		dailyCutHour: 4,
+		confirmTimeoutMs,
+		now: () => time,
+		extractMemories: async (messages, _sessionId, undone) => {
+			extracted.push({ undone: undone && [...undone], messages: messages.length });
+			return { added: 1, updated: 0, invalidated: 0, skipped: 0 };
+		},
+		createSession: async ({ confirm, takeNotices, extraExtensions }) => {
+			const session = await fauxSession(confirm, takeNotices, extraExtensions);
+			return session.session;
+		},
+	});
+}
+
+async function fauxSession(confirm: ConfirmToolCall, takeNotices: () => string[], extra: Parameters<typeof createFauxSession>[1]) {
+	const tools = [...createMemoryTools(memories), dangerousTool()];
+	const harness = await createFauxSession(
+		repo,
+		[
+			createAssistantPromptExtension({
+				profilePath: join(repo, "profile.json"),
+				promptPath: join(repo, "system.md"),
+				memories,
+				takeNotices,
+			}),
+			createToolSecurityExtension({ tools, logsDir: join(repo, "logs"), confirm }),
+			...extra,
+		],
+		tools.map((tool) => tool.definition.name),
+	);
+	harnesses.push(harness);
+	return harness;
+}
+
+/** 设定模型接下来的回复，然后发一句话。 */
+async function say(text: string, ...responses: ReturnType<typeof fauxAssistantMessage>[]) {
+	harnesses.at(-1)?.faux.setResponses(responses);
+	await assistant.handleMessage(text, app);
+}
+
+const text = (words: string) => fauxAssistantMessage([fauxText(words)]);
+const toolCall = (name: string, args: Record<string, string>) =>
+	fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
+
+beforeEach(async () => {
+	repo = await mkdtemp(join(tmpdir(), "pa-assistant-"));
+	await mkdir(memoriesDir());
+	for (const args of [["init", "-q"], ["config", "user.name", "测试"], ["config", "user.email", "t@example.com"]]) {
+		await run("git", args, { cwd: repo });
+	}
+	await writeFile(join(repo, ".gitattributes"), "* -text\n");
+	await writeFile(join(repo, ".gitignore"), "logs/\nauth.json\n");
+	await writeFile(join(repo, "profile.json"), JSON.stringify({ basic: { name: "小明" } }));
+	await writeFile(join(repo, "system.md"), "你是 {{owner_name}} 的助理");
+	await run("git", ["add", "."], { cwd: repo });
+	await run("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+	memories = createMemoryRepository(memoriesDir());
+	app = new FakeChatApp();
+	harnesses = [];
+	ran = [];
+	extracted = [];
+	time = new Date(2026, 10, 2, 12, 0).getTime();
+});
+
+afterEach(async () => {
+	await assistant.close();
+	for (const harness of harnesses) harness.faux.unregister();
+	await rm(repo, { recursive: true, force: true });
+});
+
+test("不能边生成边更新的渠道：回复攒成一整条发出", async () => {
+	await start();
+	await say("你好", text("你好呀"));
+	assert.deepEqual(app.sent, ["你好呀"]);
+});
+
+test("依据行不混进正文，作为附注交给渠道显示", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	await say("喝茶吗", text("来杯茶。\n\n依据：m001, m999"));
+	assert.deepEqual(app.sent, ["来杯茶。\n\n---\n依据：喜欢喝茶（11 月 2 日记）"]);
+});
+
+test("命令不发给模型，结果用整条消息发回", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	await assistant.handleMessage("/memory", app);
+	assert.deepEqual(app.sent, ["[m001] 喜欢喝茶（preference，2026-11-02）"]);
+	assert.equal(harnesses[0].faux.state.callCount, 0);
+});
+
+test("/new：有对话时整理并开新对话，空对话时不动", async () => {
+	await start();
+	await assistant.handleMessage("/new", app);
+	assert.deepEqual(app.sent, ["现在就是新对话。"]);
+
+	app.sent = [];
+	await say("你好", text("你好"));
+	await assistant.handleMessage("/new", app);
+	assert.deepEqual(app.sent, ["你好", "（正在整理这段对话的记忆……）", "（记忆整理完了：新增 1 条）", "已开始新对话。"]);
+	assert.equal(harnesses.length, 2);
+});
+
+test("/undo 通过渠道确认：按钮拒绝就不撤销，问题里不带 y/n", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "s" });
+	app.answer = "rejected";
+	await assistant.handleMessage("/undo", app);
+	assert.deepEqual(app.sent, ["没有撤销。"]);
+	assert.equal(app.asked[0].question, "要撤销“新增 m001 「喜欢喝茶」”吗？");
+	assert.equal((await memories.read()).length, 1);
+});
+
+test("撤销后：下一句告诉模型，结束时告诉提炼，都只针对这段对话", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "s" });
+	await say("你好", text("你好"));
+	await assistant.handleMessage("/undo", app);
+
+	let seen = "";
+	harnesses[0].faux.setResponses([
+		(context) => {
+			seen = JSON.stringify(context.messages.at(-1));
+			return text("好");
+		},
+	]);
+	await assistant.handleMessage("我喜欢喝茶吗", app);
+	assert.match(seen, /用户刚撤销了这次记忆变化：新增 m001 「喜欢喝茶」/);
+
+	await assistant.handleMessage("/new", app);
+	assert.deepEqual(extracted[0].undone, ["新增 m001 「喜欢喝茶」"]);
+
+	harnesses[1].faux.setResponses([text("好")]);
+	await assistant.handleMessage("新话题", app);
+	await assistant.handleMessage("/new", app);
+	assert.deepEqual(extracted[1].undone, []);
+});
+
+test("L2 工具：按钮同意才执行，参数里的密码打码", async () => {
+	await start();
+	await say("发邮件", toolCall("send_email", { to: "老王", password: "hunter2" }), text("发好了"));
+	assert.deepEqual(ran, ["send_email"]);
+	assert.equal(app.asked[0].question, "要执行 send_email（L2）吗？");
+	assert.match(app.asked[0].details?.[0] ?? "", /"password":"\*\*\*"/);
+	assert.ok(app.sent.includes("（已同意，开始执行）"));
+});
+
+test("L2 工具：拒绝、超时和渠道出错都不执行", async () => {
+	await start(20);
+	app.answer = "rejected";
+	await say("发邮件", toolCall("send_email", { to: "老王" }), text("没发"));
+	assert.ok(app.sent.includes("（已拒绝，不执行）"));
+
+	app.answer = "never";
+	await say("再发一次", toolCall("send_email", { to: "老王" }), text("还是没发"));
+	assert.ok(app.sent.includes("（等待超时，不执行）"));
+
+	app.confirm = () => Promise.reject(new Error("断线了"));
+	await say("再发一次", toolCall("send_email", { to: "老王" }), text("没发"));
+	assert.deepEqual(ran, []);
+});
+
+test("回复和确认发到说话的那个渠道", async () => {
+	await start();
+	const other = new FakeChatApp();
+	await say("你好", text("来自第一个渠道"));
+	harnesses[0].faux.setResponses([toolCall("send_email", { to: "老王" }), text("第二个渠道的回复")]);
+	await assistant.handleMessage("发邮件", other);
+	assert.deepEqual(app.sent, ["来自第一个渠道"]);
+	assert.equal(other.asked.length, 1);
+	assert.ok(other.sent.includes("第二个渠道的回复"));
+});
+
+test("过了凌晨 4 点，下一句话先整理旧对话，通知发到渠道", async () => {
+	await start();
+	await say("上午说的", text("好"));
+	time = new Date(2026, 10, 3, 9, 0).getTime();
+	app.sent = [];
+	await assistant.handleMessage("第二天说的", app).catch(() => undefined);
+	assert.equal(app.sent[0], "（到了每日切分时间，已开始新对话。记忆整理完了：新增 1 条）");
+	assert.equal(harnesses.length, 2);
+});
+
+test("模型报错和异常都告诉用户，之后还能继续聊", async () => {
+	await start();
+	await say("你好", fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "余额不足" }));
+	assert.ok(app.sent.some((message) => /模型调用失败：余额不足/.test(message)));
+	await say("再试试", text("好了"));
+	assert.equal(app.sent.at(-1), "好了");
+});
+
+test("空消息不处理", async () => {
+	await start();
+	await assistant.handleMessage("   ", app);
+	assert.deepEqual(app.sent, []);
+});

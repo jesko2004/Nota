@@ -116,6 +116,8 @@ function describeMemory(memory: Memory): string {
 function citationTokens(line: string): string[] | undefined {
 	const match = line.match(CITATION_LINE);
 	if (!match) return undefined;
+	// 提示词要求没用到记忆就不写这一行，但模型有时会写“依据：无（……）”。
+	if (/^[\s*_]*无/.test(match[1])) return [];
 	const tokens = match[1]
 		.replace(/[*_]/g, "")
 		.split(/[,，、;；\s]+/)

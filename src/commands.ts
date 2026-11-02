@@ -57,7 +57,7 @@ async function undo({ memoriesDir, confirm, onUndone }: CommandContext): Promise
 	const change = await findLastMemoryChange(memoriesDir);
 	if (!change) return "没有可以撤销的记忆变化。";
 	const description = describeMemoryChange(change.subject);
-	if (!(await confirm(`要撤销“${description}”吗？(y/n) `))) return "没有撤销。";
+	if (!(await confirm(`要撤销“${description}”吗？`))) return "没有撤销。";
 	await undoMemoryChange(memoriesDir, change);
 	onUndone(description);
 	return `已撤销：${description}`;

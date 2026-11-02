@@ -39,6 +39,14 @@ test("空的依据行也去掉", () => {
 	assert.deepEqual(citations, []);
 });
 
+test("“依据：无”也去掉", () => {
+	for (const text of ["查不到。\n\n依据：无", "查不到。\n\n依据：无（m002 已撤销）"]) {
+		const { shown, citations } = run(text);
+		assert.equal(shown, "查不到。\n");
+		assert.deepEqual(citations, []);
+	}
+});
+
 test("不是依据行的话不受影响", () => {
 	for (const text of ["依据这份报告来看还行", "依据：这份报告来看还行", "依法办事", "第一行\n\n第二行"]) {
 		const { shown, citations } = run(text);
