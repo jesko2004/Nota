@@ -84,16 +84,16 @@ test("L2 没有确认渠道时不执行", async () => {
 	assert.equal(entry.decision, "规则拦截");
 	assert.equal(entry.isError, true);
 	assert.equal(entry.durationMs, null);
-	assert.match(entry.result, /需要主人确认/);
+	assert.match(entry.result, /需要用户确认/);
 });
 
-test("L2 主人同意才执行", async () => {
+test("L2 用户同意才执行", async () => {
 	const [entry] = await callTool([probe("send", "L2")], "send", {}, { confirm: async () => "approved" });
 	assert.deepEqual(ran, ["send"]);
 	assert.equal(entry.decision, "你同意");
 });
 
-test("L2 主人拒绝、超时、确认出错都不执行", async () => {
+test("L2 用户拒绝、超时、确认出错都不执行", async () => {
 	const fail: ConfirmToolCall = async () => {
 		throw new Error("飞书断线");
 	};

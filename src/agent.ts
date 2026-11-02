@@ -10,7 +10,7 @@ import {
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
-import type { TieredTool } from "./security/tiers.ts";
+import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
 import { createMemoryTools } from "./tools/memory.ts";
 
 export type AssistantModel = NonNullable<CreateAgentSessionOptions["model"]>;
@@ -24,6 +24,10 @@ export interface AssistantSessionOptions {
 	logsDir: string;
 	memories: MemoryRepository;
 	sessionManager: SessionManager;
+	/** L2 工具的确认渠道。没有时 L2 工具一律拦截。 */
+	confirm?: ConfirmToolCall;
+	/** 取走要告诉模型的事，只说一次。 */
+	takeNotices?: () => string[];
 	extraExtensions?: ExtensionFactory[];
 }
 
@@ -42,8 +46,9 @@ export async function createAssistantSession(options: AssistantSessionOptions) {
 				profilePath: options.profilePath,
 				promptPath: options.promptPath,
 				memories: options.memories,
+				takeNotices: options.takeNotices,
 			}),
-			createToolSecurityExtension({ tools, logsDir: options.logsDir }),
+			createToolSecurityExtension({ tools, logsDir: options.logsDir, confirm: options.confirm }),
 			...(options.extraExtensions ?? []),
 		],
 	});

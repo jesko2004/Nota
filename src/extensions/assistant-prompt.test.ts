@@ -14,6 +14,7 @@ let promptPath: string;
 let harness: FauxSession;
 let stored: Memory[];
 let readMemories: () => Promise<Memory[]>;
+let notices: string[];
 
 function memory(id: string, content: string, overrides: Partial<Memory> = {}): Memory {
 	return { id, content, type: "preference", status: "active", source: "会话 s1，2026-11-02", importance: 3, ...overrides };
@@ -70,7 +71,9 @@ beforeEach(async () => {
 	stored = [];
 	readMemories = async () => stored;
 	const memories = { read: () => readMemories() };
-	harness = await createFauxSession(dir, [createAssistantPromptExtension({ profilePath, promptPath, memories })]);
+	notices = [];
+	const takeNotices = () => notices.splice(0);
+	harness = await createFauxSession(dir, [createAssistantPromptExtension({ profilePath, promptPath, memories, takeNotices })]);
 });
 
 afterEach(async () => {
@@ -90,10 +93,10 @@ test("换掉 Pi 默认的编程助手提示词，占位符都被填好", async (
 
 test("改提示词或画像，同一个会话的下一句就生效", async () => {
 	await send();
-	await writeFile(promptPath, "新提示词，主人是 {{owner_name}}");
-	assert.match(await preamble(), /^新提示词，主人是 小明/);
+	await writeFile(promptPath, "新提示词，用户是 {{owner_name}}");
+	assert.match(await preamble(), /^新提示词，用户是 小明/);
 	await writeFile(profilePath, JSON.stringify({ basic: { name: "小红" } }));
-	assert.match(await preamble(), /^新提示词，主人是 小红/);
+	assert.match(await preamble(), /^新提示词，用户是 小红/);
 });
 
 test("文件写坏或被删时沿用上一份", async (t) => {
@@ -110,7 +113,7 @@ test("从一开始就没有文件时，也不会变回编程助手", async (t) =
 	await rm(promptPath);
 	await rm(profilePath);
 	const text = await preamble();
-	assert.match(text, /^你是 主人 的私人助理/);
+	assert.match(text, /^你是 用户 的私人助理/);
 	assert.match(text, /（暂无）/);
 });
 
@@ -133,7 +136,7 @@ test("画像里的文字不会被当成占位符再替换", async () => {
 	assert.equal(await preamble(), "{{timezone}}");
 });
 
-test("当前时间按主人的时区跟在这句话后面，不进系统提示词", async () => {
+test("当前时间按用户的时区跟在这句话后面，不进系统提示词", async () => {
 	const { sections, turnContexts, lastRoles } = await send();
 	assert.equal(turnContexts.length, 1);
 	assert.match(turnContexts[0], /当前时间：\d{4}年.*\d{2}:\d{2}（Asia\/Tokyo）/);
@@ -194,6 +197,14 @@ test("记忆读取失败时这句话照常发出去", async (t) => {
 	assert.match(turnContexts[0], /当前时间/);
 	assert.doesNotMatch(turnContexts[0], /可能相关的记忆/);
 	assert.equal(warn.mock.callCount(), 1);
+});
+
+test("要告诉模型的事只说一次", async () => {
+	notices = ["用户刚撤销了一条记忆"];
+	const first = await send();
+	assert.match(first.turnContexts[0], /用户刚撤销了一条记忆/);
+	const second = await send();
+	assert.doesNotMatch(second.turnContexts[1], /撤销/);
 });
 
 test("每句带的记忆不同，系统提示词也不变", async () => {

@@ -39,17 +39,18 @@ async function git(...args: string[]): Promise<string> {
 	return stdout.trim();
 }
 
-async function extract(messages = chat) {
+async function extract(messages = chat, undone?: string[]) {
 	const extractor = createMemoryExtractor({
 		memoriesDir,
 		logsDir,
 		promptPath,
+		ownerName: async () => "小明",
 		complete: async (prompt) => {
 			prompts.push(prompt);
 			return reply;
 		},
 	});
-	return extractor(messages, "s_0120");
+	return extractor(messages, "s_0120", undone);
 }
 
 const empty = { add: [], update: [], invalidate: [] };
@@ -72,7 +73,7 @@ beforeEach(async () => {
 	await mkdir(memoriesDir);
 	prompts = [];
 	reply = JSON.stringify(empty);
-	await writeFile(promptPath, "现在 {{now}}\n已有：\n{{related_memories}}\n对话：\n{{transcript}}");
+	await writeFile(promptPath, "现在 {{now}}\n撤销过：\n{{undone}}\n已有：\n{{related_memories}}\n对话：\n{{transcript}}");
 	await writeFile(join(repo, ".gitignore"), "logs/\nextract.md\n");
 	await git("init", "-q");
 	await git("config", "user.name", "测试");
@@ -86,7 +87,7 @@ afterEach(async () => {
 });
 
 test("文字稿只留两人说的话，不带记忆和思考过程", () => {
-	assert.equal(buildTranscript(chat), "主人：我下周要去东京出差\n助理：好的，一路顺风");
+	assert.equal(buildTranscript(chat), "用户：我下周要去东京出差\n助理：好的，一路顺风");
 });
 
 test("不到一问一答时不调用模型", async () => {
@@ -105,7 +106,7 @@ test("提示词填入对话、相关记忆和时间", async () => {
 	await repository().add({ content: "常去东京出差", type: "fact", source: "s" });
 	await extract();
 	assert.match(prompts[0], /已有：\n\[m001\] 常去东京出差/);
-	assert.match(prompts[0], /对话：\n主人：我下周要去东京出差/);
+	assert.match(prompts[0], /对话：\n小明：我下周要去东京出差/);
 	assert.doesNotMatch(prompts[0], /\{\{/);
 });
 
@@ -118,6 +119,15 @@ test("关键词匹配不上的旧记忆也给模型看，匹配到的排前面",
 	await extract();
 	assert.match(prompts[0], /已有：\n\[m002\] 常去东京出差.*\n\[m003\] 喜欢喝茶/);
 	assert.doesNotMatch(prompts[0], /波士顿/);
+});
+
+test("文字稿用用户的名字，撤销过的变化也告诉模型", async () => {
+	await extract(chat, ["新增 m006 「喜欢吃苹果」"]);
+	assert.match(prompts[0], /对话：\n小明：我下周要去东京出差\n助理：/);
+	assert.match(prompts[0], /撤销过：\n新增 m006 「喜欢吃苹果」/);
+	prompts.length = 0;
+	await extract();
+	assert.match(prompts[0], /撤销过：\n（没有）/);
 });
 
 test("新增、更新、作废一次做完，只生成一个提交", async () => {

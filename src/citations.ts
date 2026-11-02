@@ -1,0 +1,124 @@
+import type { AgentMessage } from "./conversation.ts";
+import type { Memory } from "./memory/store.ts";
+
+export interface CitationFilter {
+	/** 喂入模型刚生成的文字，返回现在可以显示的部分。“依据”这一行被扣下，不显示。 */
+	feed(delta: string): string;
+	/** 一条回复结束时调用，返回还没显示的部分。 */
+	flush(): string;
+	/** 到目前为止扣下的编号，如 m001、p.preferences.food。 */
+	citations(): string[];
+}
+
+const CITATION_LINE = /^[\s*_]*依据\s*[:：](.*)$/;
+const MAYBE_CITATION = /^[\s*_]*(依(据(\s*([:：].*)?)?)?)?$/;
+const CITATION_TOKEN = /^(m\d+|p\.[\w.]+)$/;
+
+/** 模型边生成边显示，但“依据”行要换成好看的写法，所以看起来可能是它的那一行先不显示。 */
+export function createCitationFilter(): CitationFilter {
+	const collected: string[] = [];
+	let line = "";
+	let heldBlankLines = "";
+	let passingThrough = false;
+
+	const finishLine = (): string => {
+		const tokens = citationTokens(line);
+		let output = "";
+		if (tokens) {
+			collected.push(...tokens);
+			heldBlankLines = "";
+		} else if (line.trim() === "") {
+			heldBlankLines += `${line}\n`;
+		} else {
+			output = `${heldBlankLines}${line}\n`;
+			heldBlankLines = "";
+		}
+		line = "";
+		return output;
+	};
+
+	return {
+		feed(delta) {
+			let output = "";
+			for (const char of delta) {
+				if (passingThrough) {
+					output += char;
+					if (char === "\n") passingThrough = false;
+				} else if (char === "\n") {
+					output += finishLine();
+				} else {
+					line += char;
+					if (!MAYBE_CITATION.test(line)) {
+						output += heldBlankLines + line;
+						heldBlankLines = "";
+						line = "";
+						passingThrough = true;
+					}
+				}
+			}
+			return output;
+		},
+		flush() {
+			passingThrough = false;
+			const tokens = citationTokens(line);
+			const output = tokens || line.trim() === "" ? "" : heldBlankLines + line;
+			if (tokens) collected.push(...tokens);
+			line = "";
+			heldBlankLines = "";
+			return output;
+		},
+		citations: () => [...collected],
+	};
+}
+
+/** 这段对话里模型实际看到过的记忆编号：每句话带上的，和工具返回的。 */
+export function shownMemoryIds(messages: AgentMessage[]): Set<string> {
+	const ids = new Set<string>();
+	for (const message of messages) {
+		if (message.role === "custom" && message.customType === "turn_context") {
+			const details = message.details as { memoryIds?: string[] } | undefined;
+			for (const id of details?.memoryIds ?? []) ids.add(id);
+		}
+		if (message.role === "toolResult") {
+			for (const block of message.content) {
+				if (block.type !== "text") continue;
+				for (const match of block.text.matchAll(/\[(m\d+)\]/g)) ids.add(match[1]);
+			}
+		}
+	}
+	return ids;
+}
+
+/** 把编号换成人能看懂的一行。没见过或不存在的编号是模型编的，直接去掉；全去掉了就返回 undefined。 */
+export function formatCitations(tokens: string[], memories: Memory[], shown: Set<string>): string | undefined {
+	const parts: string[] = [];
+	for (const token of new Set(tokens)) {
+		if (token.startsWith("p.")) {
+			parts.push(`画像 ${token.slice(2)}`);
+			continue;
+		}
+		const memory = memories.find((item) => item.id === token);
+		if (memory && shown.has(token)) parts.push(describeMemory(memory));
+	}
+	return parts.length > 0 ? `依据：${parts.join("；")}` : undefined;
+}
+
+function describeMemory(memory: Memory): string {
+	const date = memory.source.match(/\d{4}-(\d{2})-(\d{2})/);
+	const notes = [
+		date ? `${Number(date[1])} 月 ${Number(date[2])} 日记` : "",
+		memory.status === "invalidated" ? "已作废" : "",
+	].filter(Boolean);
+	return notes.length > 0 ? `${memory.content}（${notes.join("，")}）` : memory.content;
+}
+
+// 只有内容全是编号才算“依据”行，“依据：这份报告来看……”是正常的话。
+function citationTokens(line: string): string[] | undefined {
+	const match = line.match(CITATION_LINE);
+	if (!match) return undefined;
+	const tokens = match[1]
+		.replace(/[*_]/g, "")
+		.split(/[,，、;；\s]+/)
+		.filter(Boolean);
+	return tokens.every((token) => CITATION_TOKEN.test(token)) ? tokens : undefined;
+}

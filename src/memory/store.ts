@@ -234,7 +234,7 @@ function splitLines(raw: string): string[] {
 	return raw.split(/\r?\n/);
 }
 
-// 主人可能用记事本改过文件，沿用文件原有的换行方式，Git 里才不会整个文件都显示被改。
+// 用户可能用记事本改过文件，沿用文件原有的换行方式，Git 里才不会整个文件都显示被改。
 function detectEol(raw: string): string {
 	return raw.includes("\r\n") ? "\r\n" : "\n";
 }

@@ -24,12 +24,14 @@ export interface ConversationOptions {
 }
 
 export interface Conversation {
-	/** 把主人的一句话发给当前对话。如果上次说话后已该切分，先切再发。 */
+	/** 把用户的一句话发给当前对话。如果上次说话后已该切分，先切再发。 */
 	send(text: string): Promise<void>;
 	/** 结束当前对话并开始新的。对话是空的就什么都不做，返回 false。 */
 	cut(reason: CutReason): Promise<boolean>;
 	/** 检查是否到了自动切分的时候，定时调用。 */
 	checkDue(): Promise<void>;
+	/** 排队执行一件事，和发消息、切分不会同时进行。比如 /undo 不能和正在写记忆的提炼同时跑。 */
+	exclusive<T>(task: () => Promise<T>): Promise<T>;
 	/** 结束当前对话，不再开新的。 */
 	close(): Promise<void>;
 }
@@ -111,6 +113,7 @@ export async function createConversation(options: ConversationOptions): Promise<
 			}),
 		cut: (reason) => enqueue(() => cutNow(reason)),
 		checkDue: () => enqueue(cutIfDue),
+		exclusive: enqueue,
 		close: () =>
 			enqueue(async () => {
 				if (closed) return;
@@ -133,7 +136,7 @@ function hasConversation(messages: AgentMessage[]): boolean {
 	return messages.some((message) => message.role === "user");
 }
 
-// 只数主人和助理说的话，系统消息、带上的记忆和工具结果不算。
+// 只数用户和助理说的话，系统消息、带上的记忆和工具结果不算。
 function countMessages(messages: AgentMessage[]): number {
 	return messages.filter((message) => message.role === "user" || message.role === "assistant").length;
 }

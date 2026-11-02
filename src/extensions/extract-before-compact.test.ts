@@ -36,7 +36,7 @@ test("压缩前提炼将被压缩掉的对话，然后压缩照常进行", async
 	const result = await harness.session.compact();
 
 	assert.equal(calls.length, 1);
-	assert.equal(calls[0].transcript, "主人：最早说的话\n助理：第一轮回答");
+	assert.equal(calls[0].transcript, "用户：最早说的话\n助理：第一轮回答");
 	assert.equal(calls[0].sessionId, harness.session.sessionId);
 	assert.match(result.summary, /压缩后的摘要/);
 });

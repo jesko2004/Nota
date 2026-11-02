@@ -16,7 +16,7 @@ export function topMemories(memories: Memory[], limit: number): Memory[] {
 	return [...memories].sort((a, b) => b.importance - a.importance).slice(0, limit);
 }
 
-/** 模型和主人看到的记忆写法，如 [m001] 不吃香菜（preference，2026-11-02）。 */
+/** 模型和用户看到的记忆写法，如 [m001] 不吃香菜（preference，2026-11-02）。 */
 export function formatMemory(memory: Memory): string {
 	const date = memory.source.match(/\d{4}-\d{2}-\d{2}/)?.[0];
 	const labels = date ? `${memory.type}，${date}` : memory.type;

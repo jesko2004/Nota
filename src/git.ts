@@ -12,6 +12,7 @@ export async function commitFiles(cwd: string, files: string[], message: string)
 	return true;
 }
 
-function git(cwd: string, ...args: string[]): Promise<{ stdout: string; stderr: string }> {
-	return run("git", args, { cwd, windowsHide: true });
+/** 在 cwd 里运行一条 git 命令，失败时抛错。 */
+export function git(cwd: string, ...args: string[]): Promise<{ stdout: string; stderr: string }> {
+	return run("git", args, { cwd, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
 }

@@ -8,6 +8,8 @@ export interface AssistantPromptOptions {
 	profilePath: string;
 	promptPath: string;
 	memories: Pick<MemoryRepository, "read">;
+	/** 取走要告诉模型的事，只说一次。比如用户刚撤销了一条记忆。 */
+	takeNotices?: () => string[];
 }
 
 interface Profile {
@@ -19,21 +21,22 @@ const TURN_CONTEXT_TYPE = "turn_context";
 const MAX_INJECTED_MEMORIES = 8;
 const FALLBACK_MEMORIES = 3;
 // 提示词文件丢了也不能退回 Pi 默认的编程助手身份。
-const FALLBACK_TEMPLATE = "你是 {{owner_name}} 的私人助理。回答简洁直接。\n\n关于主人：\n{{profile}}";
+const FALLBACK_TEMPLATE = "你是 {{owner_name}} 的私人助理。回答简洁直接。\n\n关于用户：\n{{profile}}";
 
 /**
  * 每次对话前重读提示词和画像，换掉 Pi 默认的编程助手提示词，改了文件下一句就生效。
  *
- * 当前时间和相关记忆不放进系统提示词，而是跟在主人这句话后面：DeepSeek 不支持对话中途的系统消息，
+ * 当前时间和相关记忆不放进系统提示词，而是跟在用户这句话后面：DeepSeek 不支持对话中途的系统消息，
  * 系统提示词一变，Pi 就要重发开头，整段对话的缓存都会失效，缓存命中的单价相差约 50 倍。
  */
 export function createAssistantPromptExtension({
 	profilePath,
 	promptPath,
 	memories,
+	takeNotices,
 }: AssistantPromptOptions): ExtensionFactory {
 	return (pi) => {
-		// 文件存到一半或写错时沿用上一份，助理不会因为一个逗号突然不认识主人。
+		// 文件存到一半或写错时沿用上一份，助理不会因为一个逗号突然不认识用户。
 		let template = FALLBACK_TEMPLATE;
 		let profile: Profile | undefined;
 
@@ -47,7 +50,7 @@ export function createAssistantPromptExtension({
 			return {
 				message: {
 					customType: TURN_CONTEXT_TYPE,
-					content: renderTurnContext(profile, related),
+					content: renderTurnContext(profile, related, takeNotices?.() ?? []),
 					display: false,
 					// 记下这句话实际带上了哪些编号，以后用来校验模型标的依据是不是编造的。
 					details: { memoryIds: related.map((memory) => memory.id) },
@@ -83,7 +86,7 @@ async function readOrWarn<T>(path: string, parse: (raw: string) => T): Promise<T
 
 function renderPrompt(template: string, profile: Profile | undefined): string {
 	const values: Record<string, string> = {
-		owner_name: text(profile?.basic?.name) ?? "主人",
+		owner_name: text(profile?.basic?.name) ?? "用户",
 		profile: profile ? JSON.stringify(profile, null, 2) : "（暂无）",
 		timezone: timezoneOf(profile),
 		quiet_hours: text(profile?.routine?.quiet_hours) ?? "未设置",
@@ -92,7 +95,7 @@ function renderPrompt(template: string, profile: Profile | undefined): string {
 	return template.replace(/\{\{(\w+)\}\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
-function renderTurnContext(profile: Profile | undefined, memories: Memory[]): string {
+function renderTurnContext(profile: Profile | undefined, memories: Memory[], notices: string[]): string {
 	const timezone = timezoneOf(profile);
 	const now = new Intl.DateTimeFormat("zh-CN", {
 		timeZone: timezone,
@@ -102,6 +105,7 @@ function renderTurnContext(profile: Profile | undefined, memories: Memory[]): st
 	}).format(new Date());
 	const lines = [`当前时间：${now}（${timezone}）`];
 	if (memories.length > 0) lines.push("可能相关的记忆：", ...memories.map(formatMemory));
+	lines.push(...notices);
 	return `<turn_context>\n${lines.join("\n")}\n</turn_context>`;
 }
 

@@ -9,7 +9,7 @@ import { createMemoryRepository } from "../memory/repository.ts";
 import { SYSTEM_PROMPT_PATH } from "../paths.ts";
 import { type EvalTask, findFailures } from "./checks.ts";
 
-// 用虚构的主人和记忆测试：不碰真实数据，题目和结果也可以放心公开。
+// 用虚构的用户和记忆测试：不碰真实数据，题目和结果也可以放心公开。
 const EVAL_DIR = resolve(import.meta.dirname, "../../eval");
 const TASK_TIMEOUT_MS = 120_000;
 const run = promisify(execFile);

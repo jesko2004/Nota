@@ -10,6 +10,8 @@ export interface ExtractionOptions {
 	memoriesDir: string;
 	promptPath: string;
 	logsDir: string;
+	/** 用户的名字，用在提示词和文字稿里。 */
+	ownerName: () => Promise<string>;
 	/** 把提示词发给模型，返回模型的文字回复。 */
 	complete: (prompt: string) => Promise<string>;
 }
@@ -22,7 +24,12 @@ export interface ExtractionSummary {
 	skipped: number;
 }
 
-export type ExtractMemories = (messages: AgentMessage[], sessionId: string) => Promise<ExtractionSummary | undefined>;
+/** undone 是用户在这段对话里撤销过的记忆变化：对话原文还在，不告诉模型的话它会再记回来。 */
+export type ExtractMemories = (
+	messages: AgentMessage[],
+	sessionId: string,
+	undone?: string[],
+) => Promise<ExtractionSummary | undefined>;
 
 interface ExtractionResult {
 	add: unknown[];
@@ -39,15 +46,16 @@ const MAX_TRANSCRIPT_LENGTH = 100_000;
 export function createMemoryExtractor(options: ExtractionOptions): ExtractMemories {
 	const log = (entry: Record<string, unknown>) => appendExtractionLog(options.logsDir, entry);
 
-	return async (messages, sessionId) => {
-		const transcript = buildTranscript(messages);
+	return async (messages, sessionId, undone = []) => {
+		const ownerName = await options.ownerName();
+		const transcript = buildTranscript(messages, ownerName);
 		if (!transcript) return undefined;
 
 		try {
 			const template = (await readFile(options.promptPath, "utf8")).replace(/^﻿/, "");
 			const all = await readMemories(options.memoriesDir);
 			const active = all.filter((memory) => memory.status === "active");
-			const reply = await options.complete(fillPrompt(template, transcript, active));
+			const reply = await options.complete(fillPrompt(template, transcript, active, ownerName, undone));
 			const result = parseExtraction(reply);
 
 			const source = `会话 ${sessionId}，${new Date().toLocaleDateString("sv")}`;
@@ -66,15 +74,15 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 	};
 }
 
-/** 整理成“主人：… / 助理：…”。只留两人说的话，带上的记忆和工具结果不算。少于一问一答就返回空。 */
-export function buildTranscript(messages: AgentMessage[]): string {
+/** 整理成“Andy：… / 助理：…”。只留两人说的话，带上的记忆和工具结果不算。少于一问一答就返回空。 */
+export function buildTranscript(messages: AgentMessage[], ownerName = "用户"): string {
 	const lines: string[] = [];
 	const speakers = new Set<string>();
 	for (const message of messages) {
 		if (message.role !== "user" && message.role !== "assistant") continue;
 		const text = messageText(message.content);
 		if (!text) continue;
-		lines.push(`${message.role === "user" ? "主人" : "助理"}：${text}`);
+		lines.push(`${message.role === "user" ? ownerName : "助理"}：${text}`);
 		speakers.add(message.role);
 	}
 	if (speakers.size < 2) return "";
@@ -95,7 +103,7 @@ export function parseExtraction(reply: string): ExtractionResult {
 	return { add, update, invalidate, profileSuggestions: Array.isArray(suggestions) ? suggestions : [] };
 }
 
-function fillPrompt(template: string, transcript: string, active: Memory[]): string {
+function fillPrompt(template: string, transcript: string, active: Memory[], ownerName: string, undone: string[]): string {
 	// 关键词找不全：“搬到上海”匹配不上“住在波士顿”，模型看不到旧记忆就不知道要作废它。
 	// 所以匹配到的排前面，其余按重要性补满，记忆不多时等于全给。
 	const matched = searchMemories(active, transcript, RELATED_LIMIT);
@@ -106,6 +114,8 @@ function fillPrompt(template: string, transcript: string, active: Memory[]): str
 	const related = [...matched, ...others];
 	const values: Record<string, string> = {
 		now: new Date().toLocaleString("sv"),
+		owner_name: ownerName,
+		undone: undone.length > 0 ? undone.join("\n") : "（没有）",
 		related_memories: related.length > 0 ? related.map(formatMemory).join("\n") : "（暂无）",
 		transcript,
 	};
