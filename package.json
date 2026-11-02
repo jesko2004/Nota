@@ -1,0 +1,24 @@
+{
+	"name": "pa-app",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"scripts": {
+		"dev": "tsx src/hello.ts",
+		"chat": "tsx src/main.ts",
+		"test": "tsx --test src/**/*.test.ts",
+		"typecheck": "tsc"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.6",
+		"tsx": "4.23.15",
+		"typescript": "7.0.2"
+	},
+	"dependencies": {
+		"@earendil-works/pi-ai": "1.4.0",
+		"@earendil-works/pi-coding-agent": "1.4.0"
+	}
+}
