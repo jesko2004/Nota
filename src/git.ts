@@ -3,12 +3,12 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** 只提交指定的一个文件，返回是否产生了新提交。其他已暂存或未保存的改动都不会被带上。 */
-export async function commitFile(cwd: string, file: string, message: string): Promise<boolean> {
-	await git(cwd, "add", "--", file);
-	const { stdout } = await git(cwd, "status", "--porcelain", "--", file);
+/** 只提交指定的文件，返回是否产生了新提交。其他已暂存或未保存的改动都不会被带上。 */
+export async function commitFiles(cwd: string, files: string[], message: string): Promise<boolean> {
+	await git(cwd, "add", "--", ...files);
+	const { stdout } = await git(cwd, "status", "--porcelain", "--", ...files);
 	if (!stdout.trim()) return false;
-	await git(cwd, "commit", "-q", "-m", message, "--", file);
+	await git(cwd, "commit", "-q", "-m", message, "--", ...files);
 	return true;
 }
 

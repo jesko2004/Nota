@@ -7,3 +7,4 @@ export const SESSIONS_DIR = join(DATA_DIR, "sessions");
 export const MEMORIES_DIR = join(DATA_DIR, "memories");
 export const LOGS_DIR = join(DATA_DIR, "logs");
 export const SYSTEM_PROMPT_PATH = join(DATA_DIR, "prompts", "system.md");
+export const EXTRACT_PROMPT_PATH = join(DATA_DIR, "prompts", "extract.md");

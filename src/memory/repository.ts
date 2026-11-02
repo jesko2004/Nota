@@ -1,4 +1,4 @@
-import { commitFile } from "../git.ts";
+import { commitFiles } from "../git.ts";
 import {
 	addMemory,
 	type Invalidation,
@@ -19,7 +19,7 @@ export interface MemoryRepository {
 export function createMemoryRepository(dir: string): MemoryRepository {
 	const onChange = async (change: MemoryChange) => {
 		try {
-			await commitFile(dir, change.file, commitMessage(change));
+			await commitFiles(dir, [change.file], commitMessage(change));
 		} catch (error) {
 			// 记忆已经写进文件，提交失败不该让这次对话失败。
 			const reason = error instanceof Error ? error.message : String(error);
