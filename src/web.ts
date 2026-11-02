@@ -13,9 +13,9 @@ try {
 	process.loadEnvFile(".env");
 } catch {}
 
-const host = process.env.PA_WEB_HOST ?? "127.0.0.1";
-const port = Number(process.env.PA_WEB_PORT ?? 8765);
-const allowedHosts = (process.env.PA_WEB_ALLOWED_HOSTS ?? "").split(",").filter(Boolean);
+const host = process.env.PA_WEB_HOST || "127.0.0.1";
+const port = Number(process.env.PA_WEB_PORT || 8765);
+const allowedHosts = (process.env.PA_WEB_ALLOWED_HOSTS || "").split(",").filter(Boolean);
 const shouldOpenBrowser = process.env.PA_WEB_OPEN !== "0";
 
 // 对外开放时口令必须自己设，不能用自动生成的默认值悄悄开放出去。
@@ -24,7 +24,8 @@ if (!LOOPBACK_HOSTS.includes(host) && !process.env.PA_WEB_TOKEN) {
 	process.exit(1);
 }
 
-const token = process.env.PA_WEB_TOKEN ?? (await readOrCreateToken());
+// .env 里留空的设置读出来是空字符串，要当作没设。
+const token = process.env.PA_WEB_TOKEN || (await readOrCreateToken());
 const { assistant, modelName } = await startAssistant();
 const channel = createWebChannel({ assistant, token, host, port, allowedHosts });
 const linkHost = host === "::1" ? "[::1]" : host;

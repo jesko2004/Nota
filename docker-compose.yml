@@ -1,6 +1,9 @@
 services:
   assistant:
-    build: .
+    build:
+      context: .
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     restart: unless-stopped
     # 退出前要整理记忆，多给点时间。
     stop_grace_period: 2m

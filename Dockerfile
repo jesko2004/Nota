@@ -7,7 +7,9 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
+# 国内服务器可以换成镜像源，下载依赖快一些。
+ARG NPM_REGISTRY=https://registry.npmjs.org
+RUN npm ci --omit=dev --ignore-scripts --registry="$NPM_REGISTRY"
 COPY src ./src
 COPY defaults ./defaults
 
