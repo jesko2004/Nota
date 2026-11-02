@@ -26,11 +26,17 @@ export function startDailyJob(hour: number, job: () => Promise<void>, now: () =>
 		if (date === lastRunDate) return;
 		lastRunDate = date;
 		await job().catch((error) => {
-			console.warn(`[备份] 失败：${error instanceof Error ? error.message : String(error)}`);
+			const reason = error instanceof Error ? error.message : String(error);
+			console.warn(`[备份] 失败：${hideUrlCredentials(reason)}`);
 		});
 	};
 	setInterval(() => void check(), MINUTE).unref();
 	return check;
+}
+
+// 备份地址里可能带着访问令牌，git 报错时会把整条命令打印出来，不能进日志。
+function hideUrlCredentials(text: string): string {
+	return text.replace(/(\w+:\/\/)[^/@\s]+@/g, "$1***@");
 }
 
 // 过了今天的钟点才算今天，否则算昨天。

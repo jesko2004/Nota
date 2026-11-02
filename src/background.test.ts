@@ -101,6 +101,21 @@ test("每天到点执行一次，错过了醒来补上，失败不影响第二�
 	assert.equal(runs, 3);
 });
 
+test("备份失败时，日志里不出现地址里的令牌", async (t) => {
+	const warn = t.mock.method(console, "warn", () => undefined);
+	let time = new Date(2026, 10, 2, 12, 0);
+	const check = startDailyJob(
+		3,
+		() => backupData({ dataDir: data, remote: "https://andy:secret-token@127.0.0.1:9/没有这个仓库.git" }),
+		() => time,
+	);
+	time = new Date(2026, 10, 3, 9, 0);
+	await check();
+	const message = String(warn.mock.calls[0].arguments[0]);
+	assert.match(message, /\[备份\] 失败/);
+	assert.doesNotMatch(message, /secret-token/);
+});
+
 test("心跳：定时报平安；失败只提示一次，不打印地址", async (t) => {
 	const warn = t.mock.method(console, "warn", () => undefined);
 	const log = t.mock.method(console, "log", () => undefined);
