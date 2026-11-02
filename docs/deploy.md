@@ -51,10 +51,13 @@ ssh -L 8765:127.0.0.1:8765 用户名@服务器地址
 
 服务器和手机都装上 Tailscale 并登录同一个账号，流量是加密的。
 
-1. 在服务器上运行 `tailscale ip -4`，记下地址，比如 `100.64.0.1`。
-2. 把 `docker-compose.yml` 的端口改成 `"100.64.0.1:8765:8765"`。
-3. 在 `.env` 里写 `PA_WEB_ALLOWED_HOSTS=100.64.0.1:8765`。
-4. 运行 `docker compose up -d`，手机打开 `http://100.64.0.1:8765/`，输入口令。
+1. 在服务器上运行 `sudo tailscale serve --bg --http=8765 localhost:8765`，它会打印一个地址，比如 `http://my-server.tail1234.ts.net:8765/`。这个设置重启后还在，也不用改 `docker-compose.yml`，SSH 隧道可以继续用。
+2. 在 `.env` 里写 `PA_WEB_ALLOWED_HOSTS=my-server.tail1234.ts.net:8765`。
+3. 运行 `docker compose up -d`，手机打开打印出来的地址，输入口令。
+
+要用名字访问。用 `100.x` 开头的地址会得到 `404 page not found`。
+
+iPhone 的中国区 App Store 没有官方 Tailscale，要用外区账号下载，开发者是 Tailscale Inc.。
 
 ## 第四步：每晚备份
 
@@ -74,14 +77,14 @@ PA_BACKUP_REMOTE=https://用户名:令牌@代码托管网站/你的仓库.git
 
 ## 搬家：把电脑上的数据搬到服务器
 
-服务器第一次启动前，把数据放进卷里。先在电脑上把数据推到私有仓库，再在服务器上：
+服务器第一次启动前，把数据放进卷里。先在电脑上把数据推到私有仓库，填好 `.env` 里的 `PA_BACKUP_REMOTE`，再在服务器上：
 
 ```bash
-docker compose run --rm assistant git clone 你的仓库地址 /data
+docker compose run --rm assistant sh -c 'git clone "$PA_BACKUP_REMOTE" /data && git -C /data remote set-url origin 不带令牌的仓库地址'
 docker compose up -d
 ```
 
-卷必须是空的，这条命令才能成功。
+卷必须是空的，这条命令才能成功。第二段 `git` 命令是把令牌从数据卷的 Git 配置里删掉。
 
 ## 平时维护
 
