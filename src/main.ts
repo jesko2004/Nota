@@ -14,7 +14,8 @@ import type { TieredTool } from "./security/tiers.ts";
 import { createMemoryTools } from "./tools/memory.ts";
 
 // 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
-const TOOLS: TieredTool[] = createMemoryTools(createMemoryRepository(MEMORIES_DIR));
+const memories = createMemoryRepository(MEMORIES_DIR);
+const TOOLS: TieredTool[] = createMemoryTools(memories);
 
 try {
 	process.loadEnvFile(".env");
@@ -38,7 +39,7 @@ const resourceLoader = new DefaultResourceLoader({
 	// AGENTS.md 是写给编程助手的项目规则，不属于私人助理。
 	noContextFiles: true,
 	extensionFactories: [
-		createAssistantPromptExtension({ profilePath: PROFILE_PATH, promptPath: SYSTEM_PROMPT_PATH }),
+		createAssistantPromptExtension({ profilePath: PROFILE_PATH, promptPath: SYSTEM_PROMPT_PATH, memories }),
 		createToolSecurityExtension({ tools: TOOLS, logsDir: LOGS_DIR }),
 	],
 });
