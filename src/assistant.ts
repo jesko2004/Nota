@@ -1,6 +1,6 @@
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { askChannel, type Channel, type ChannelReply, createToolConfirm } from "./channel.ts";
-import { createCitationFilter, formatCitations, shownMemoryIds } from "./citations.ts";
+import { askChannel, type Channel, type ChannelReply, createToolConfirm, type ReplyFooter } from "./channel.ts";
+import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
 import { runCommand } from "./commands.ts";
 import { createConversation, type CutReason } from "./conversation.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
@@ -29,6 +29,8 @@ export interface AssistantOptions {
 export interface Assistant {
 	/** 处理用户的一句话，回复发回 channel。渠道收到消息后调用它。 */
 	handleMessage(text: string, channel: Channel): Promise<void>;
+	/** 作废一条记忆，用于渠道上的“作废”按钮。结果发回 channel。 */
+	forgetMemory(id: string, channel: Channel): Promise<void>;
 	/** 结束当前对话并收尾。 */
 	close(): Promise<void>;
 }
@@ -127,7 +129,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		try {
 			await conversation.send(text);
 			reply = undefined;
-			await current.end(await citationLine());
+			await current.end(await replyFooter());
 		} catch (error) {
 			reply = undefined;
 			await current.end();
@@ -136,10 +138,11 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	/** 去掉编造的编号，把“依据”换成人能看懂的写法。 */
-	const citationLine = async (): Promise<string | undefined> => {
+	const replyFooter = async (): Promise<ReplyFooter | undefined> => {
 		const tokens = citationFilter.citations();
 		if (tokens.length === 0 || !currentSession) return undefined;
-		return formatCitations(tokens, await memories.read(), shownMemoryIds(currentSession.state.messages));
+		const citations = resolveCitations(tokens, await memories.read(), shownMemoryIds(currentSession.state.messages));
+		return citations.length > 0 ? { text: formatCitations(citations), citations } : undefined;
 	};
 
 	return {
@@ -152,6 +155,28 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				else await handleChat(text, channel);
 			} catch (error) {
 				await channel.send(`出错了：${error instanceof Error ? error.message : String(error)}`);
+			}
+		},
+		async forgetMemory(id, channel) {
+			activeChannel = channel;
+			try {
+				const target = (await memories.read()).find((item) => item.id === id);
+				if (!target) throw new Error(`找不到记忆 ${id}`);
+				if (target.status === "invalidated") {
+					await channel.send(`这条记忆已经作废了：${target.content}`);
+					return;
+				}
+				const answer = await askChannel(channel, { question: `要作废“${target.content}”吗？` }, options.confirmTimeoutMs);
+				if (answer !== "approved") {
+					await channel.send("没有作废。");
+					return;
+				}
+				const memory = await conversation.exclusive(() => memories.invalidate(id, { reason: "用户点了作废" }));
+				undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
+				undoNotices.push(`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`);
+				await channel.send(`已作废：${memory.content}`);
+			} catch (error) {
+				await channel.send(`作废失败：${error instanceof Error ? error.message : String(error)}`);
 			}
 		},
 		close: () => conversation.close(),

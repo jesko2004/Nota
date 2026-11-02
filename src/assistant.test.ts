@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { type Assistant, createAssistant } from "./assistant.ts";
-import type { Channel, ConfirmRequest } from "./channel.ts";
+import type { Channel, ConfirmRequest, ReplyFooter } from "./channel.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
 import { createMemoryRepository, type MemoryRepository } from "./memory/repository.ts";
@@ -25,6 +25,7 @@ const run = promisify(execFile);
 class FakeChatApp implements Channel {
 	sent: string[] = [];
 	asked: ConfirmRequest[] = [];
+	footers: (ReplyFooter | undefined)[] = [];
 	answer: "approved" | "rejected" | "never" = "approved";
 
 	beginReply() {
@@ -33,8 +34,9 @@ class FakeChatApp implements Channel {
 			write: (delta: string) => {
 				text += delta;
 			},
-			end: async (footer?: string) => {
-				this.sent.push(footer ? `${text}\n---\n${footer}` : text);
+			end: async (footer?: ReplyFooter) => {
+				this.footers.push(footer);
+				this.sent.push(footer ? `${text}\n---\n${footer.text}` : text);
 			},
 		};
 	}
@@ -163,6 +165,57 @@ test("依据行不混进正文，作为附注交给渠道显示", async () => {
 	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
 	await say("喝茶吗", text("来杯茶。\n\n依据：m001, m999"));
 	assert.deepEqual(app.sent, ["来杯茶。\n\n---\n依据：喜欢喝茶（11 月 2 日记）"]);
+});
+
+test("依据带着记忆编号给渠道；点作废后记忆作废，对话和提炼都知道", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	await say("喝茶吗", text("来杯茶。\n依据：m001"));
+	assert.deepEqual(app.footers[0]?.citations, [{ label: "喜欢喝茶（11 月 2 日记）", memoryId: "m001" }]);
+
+	await assistant.forgetMemory("m001", app);
+	assert.equal(app.sent.at(-1), "已作废：喜欢喝茶");
+	assert.equal((await memories.read())[0].status, "invalidated");
+
+	let seen = "";
+	harnesses[0].faux.setResponses([
+		(context) => {
+			seen = JSON.stringify(context.messages.at(-1));
+			return text("好");
+		},
+	]);
+	await assistant.handleMessage("我喜欢喝茶吗", app);
+	assert.match(seen, /用户刚作废了这条记忆：喜欢喝茶/);
+	await assistant.handleMessage("/new", app);
+	assert.deepEqual(extracted[0].undone, ["作废 m001 「喜欢喝茶」"]);
+});
+
+test("作废前先问清楚；不同意或超时就不动", async () => {
+	await start(20);
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "s" });
+
+	app.answer = "rejected";
+	await assistant.forgetMemory("m001", app);
+	assert.equal(app.asked[0].question, "要作废“喜欢喝茶”吗？");
+	assert.equal(app.sent.at(-1), "没有作废。");
+	assert.equal((await memories.read())[0].status, "active");
+
+	app.answer = "never";
+	await assistant.forgetMemory("m001", app);
+	assert.equal(app.sent.at(-1), "没有作废。");
+	assert.equal((await memories.read())[0].status, "active");
+});
+
+test("作废不存在或已作废的记忆，不问直接说明", async () => {
+	await start();
+	await assistant.forgetMemory("m999", app);
+	assert.match(app.sent.at(-1) ?? "", /找不到记忆 m999/);
+
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "s" });
+	await memories.invalidate("m001", { reason: "x" });
+	await assistant.forgetMemory("m001", app);
+	assert.equal(app.sent.at(-1), "这条记忆已经作废了：喜欢喝茶");
+	assert.deepEqual(app.asked, []);
 });
 
 test("命令不发给模型，结果用整条消息发回", async () => {

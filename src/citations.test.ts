@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCitationFilter, formatCitations, shownMemoryIds } from "./citations.ts";
+import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
 import type { AgentMessage } from "./conversation.ts";
 import type { Memory } from "./memory/store.ts";
 
@@ -70,19 +70,24 @@ test("中间的空行保留，只有结尾的空行去掉", () => {
 
 test("只显示这段对话真见过的记忆，编造的去掉", () => {
 	const memories = [memory("m001", "不吃香菜"), memory("m002", "没见过的")];
-	const line = formatCitations(["m001", "m002", "m999"], memories, new Set(["m001", "m999"]));
-	assert.equal(line, "依据：不吃香菜（11 月 2 日记）");
+	const citations = resolveCitations(["m001", "m002", "m999"], memories, new Set(["m001", "m999"]));
+	assert.deepEqual(citations, [{ label: "不吃香菜（11 月 2 日记）", memoryId: "m001" }]);
+	assert.equal(formatCitations(citations), "依据：不吃香菜（11 月 2 日记）");
 });
 
-test("全是编造的时候不显示这一行", () => {
-	assert.equal(formatCitations(["m999"], [], new Set()), undefined);
-	assert.equal(formatCitations([], [], new Set()), undefined);
+test("全是编造的时候没有依据", () => {
+	assert.deepEqual(resolveCitations(["m999"], [], new Set()), []);
+	assert.deepEqual(resolveCitations([], [], new Set()), []);
 });
 
 test("画像、已作废和没有日期的记忆都有合适的写法，重复的只显示一次", () => {
 	const memories = [memory("m001", "住在波士顿", { status: "invalidated" }), memory("m002", "手写的", { source: "" })];
-	const line = formatCitations(["m001", "m001", "m002", "p.basic.name"], memories, new Set(["m001", "m002"]));
-	assert.equal(line, "依据：住在波士顿（11 月 2 日记，已作废）；手写的；画像 basic.name");
+	const citations = resolveCitations(["m001", "m001", "m002", "p.basic.name"], memories, new Set(["m001", "m002"]));
+	assert.equal(formatCitations(citations), "依据：住在波士顿（11 月 2 日记，已作废）；手写的；画像 basic.name");
+	assert.deepEqual(
+		citations.map((citation) => citation.memoryId),
+		[undefined, "m002", undefined],
+	);
 });
 
 test("见过的编号来自每句话带上的记忆和工具结果", () => {

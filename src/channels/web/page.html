@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="color-scheme" content="light dark" />
+		<title>助理</title>
+		<link rel="stylesheet" href="/page.css" />
+	</head>
+	<body>
+		<header class="bar">
+			<h1>助理</h1>
+			<span id="status" class="status" role="status">连接中</span>
+			<nav class="commands" aria-label="常用命令">
+				<button type="button" data-command="/new" title="结束这段对话，整理记忆，开始新对话">新对话</button>
+				<button type="button" data-command="/memory" title="看现在生效的记忆">记忆</button>
+				<button type="button" data-command="/history" title="看记忆的修改历史">历史</button>
+				<button type="button" data-command="/undo" title="撤销最近一次记忆变化，会先问你">撤销</button>
+			</nav>
+		</header>
+
+		<main id="log" class="log" aria-live="polite"></main>
+
+		<form id="login" class="login" hidden>
+			<label for="token">访问口令</label>
+			<input id="token" type="password" autocomplete="current-password" />
+			<button type="submit">进入</button>
+			<p id="login-error" class="login-error" role="alert"></p>
+		</form>
+
+		<form id="composer" class="composer">
+			<textarea id="input" rows="1" placeholder="说点什么" title="Enter 发送，Shift+Enter 换行" aria-label="消息"></textarea>
+			<button id="send" type="submit">发送</button>
+		</form>
+
+		<script src="/page.js"></script>
+	</body>
+</html>

@@ -89,18 +89,30 @@ export function shownMemoryIds(messages: AgentMessage[]): Set<string> {
 	return ids;
 }
 
-/** 把编号换成人能看懂的一行。没见过或不存在的编号是模型编的，直接去掉；全去掉了就返回 undefined。 */
-export function formatCitations(tokens: string[], memories: Memory[], shown: Set<string>): string | undefined {
-	const parts: string[] = [];
+/** 一条依据。memoryId 只有生效的记忆才有，渠道可以据此提供“作废”。 */
+export interface Citation {
+	label: string;
+	memoryId?: string;
+}
+
+/** 把编号换成人能看懂的依据。没见过或不存在的编号是模型编的，直接去掉。 */
+export function resolveCitations(tokens: string[], memories: Memory[], shown: Set<string>): Citation[] {
+	const citations: Citation[] = [];
 	for (const token of new Set(tokens)) {
 		if (token.startsWith("p.")) {
-			parts.push(`画像 ${token.slice(2)}`);
+			citations.push({ label: `画像 ${token.slice(2)}` });
 			continue;
 		}
 		const memory = memories.find((item) => item.id === token);
-		if (memory && shown.has(token)) parts.push(describeMemory(memory));
+		if (!memory || !shown.has(token)) continue;
+		citations.push({ label: describeMemory(memory), memoryId: memory.status === "active" ? memory.id : undefined });
 	}
-	return parts.length > 0 ? `依据：${parts.join("；")}` : undefined;
+	return citations;
+}
+
+/** 依据的一行文字写法。 */
+export function formatCitations(citations: Citation[]): string {
+	return `依据：${citations.map((citation) => citation.label).join("；")}`;
 }
 
 function describeMemory(memory: Memory): string {

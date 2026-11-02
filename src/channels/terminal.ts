@@ -83,7 +83,7 @@ function createTerminalReply(output: TerminalStreams["output"], dim: (text: stri
 		},
 		async end(footer) {
 			if (started && !footer) output.write("\n");
-			if (started && footer) output.write(`\n${dim(footer)}\n`);
+			if (started && footer) output.write(`\n${dim(footer.text)}\n`);
 		},
 	};
 }

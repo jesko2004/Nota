@@ -18,6 +18,7 @@ let closed: boolean;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 const assistant: Assistant = {
+	async forgetMemory() {},
 	async handleMessage(text) {
 		handled.push(text);
 		await onMessage(text);
@@ -86,7 +87,7 @@ test("回复：第一个字来了才显示“助理：”，依据显示成浅�
 	assert.equal(screen, "");
 	reply.write("你好");
 	reply.write("呀");
-	await reply.end("依据：喜欢喝茶");
+	await reply.end({ text: "依据：喜欢喝茶", citations: [] });
 	assert.equal(screen, "助理：你好呀\n\x1b[2m依据：喜欢喝茶\x1b[0m\n");
 });
 
@@ -96,7 +97,7 @@ test("没有依据时只换行；一个字都没有时什么都不显示", async
 	await first.end();
 	assert.equal(screen, "助理：好\n");
 	screen = "";
-	await channel.beginReply().end("依据：不该显示");
+	await channel.beginReply().end({ text: "依据：不该显示", citations: [] });
 	assert.equal(screen, "");
 });
 

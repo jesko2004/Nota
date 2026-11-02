@@ -1,3 +1,4 @@
+import type { Citation } from "./citations.ts";
 import { redactValue } from "./security/audit.ts";
 import type { ConfirmationResult, ConfirmToolCall } from "./security/tiers.ts";
 
@@ -16,8 +17,14 @@ export interface Channel {
 
 export interface ChannelReply {
 	write(text: string): void;
-	/** 回复结束。footer 是回复的附注，比如“依据”，渠道决定怎么显示得不打眼。 */
-	end(footer?: string): Promise<void>;
+	/** 回复结束。footer 是回复的附注，渠道决定怎么显示得不打眼。 */
+	end(footer?: ReplyFooter): Promise<void>;
+}
+
+/** 回复的附注：这条回答依据了什么。只能显示文字的渠道用 text，有按钮的渠道可以用 citations 提供“作废”。 */
+export interface ReplyFooter {
+	text: string;
+	citations: Citation[];
 }
 
 export interface ConfirmRequest {
