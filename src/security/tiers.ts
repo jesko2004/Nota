@@ -1,0 +1,55 @@
+import type { defineTool } from "@earendil-works/pi-coding-agent";
+
+/** L0 只读，自动；L1 可撤回的写，自动并记日志；L2 对外或不可撤回，要主人确认；L3 禁止。 */
+export type ToolTier = "L0" | "L1" | "L2" | "L3";
+
+export interface TieredTool {
+	tier: ToolTier;
+	definition: ReturnType<typeof defineTool>;
+}
+
+export type ToolDecision = "自动放行" | "你同意" | "你拒绝" | "规则拦截" | "超时";
+
+export interface ToolCallRequest {
+	name: string;
+	args: unknown;
+	tier: ToolTier | undefined;
+}
+
+export type ConfirmationResult = "approved" | "rejected" | "timeout";
+export type ConfirmToolCall = (call: ToolCallRequest) => Promise<ConfirmationResult>;
+
+export interface ToolCallVerdict {
+	decision: ToolDecision;
+	/** 有值表示拦截，内容会告诉模型。 */
+	blockReason?: string;
+}
+
+/** 决定一次工具调用能否执行。拿不准的一律拦截：没标级别、没有确认渠道、确认过程出错。 */
+export async function decideToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall): Promise<ToolCallVerdict> {
+	switch (call.tier) {
+		case "L0":
+		case "L1":
+			return { decision: "自动放行" };
+		case "L2":
+			return confirmToolCall(call, confirm);
+		case "L3":
+			return { decision: "规则拦截", blockReason: `工具 ${call.name} 被禁止使用（L3）。` };
+		default:
+			return { decision: "规则拦截", blockReason: `工具 ${call.name} 没有标明级别，已拦截。` };
+	}
+}
+
+async function confirmToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall): Promise<ToolCallVerdict> {
+	if (!confirm) {
+		return { decision: "规则拦截", blockReason: `工具 ${call.name} 需要主人确认（L2），但现在还没有确认渠道，没有执行。` };
+	}
+	try {
+		const result = await confirm(call);
+		if (result === "approved") return { decision: "你同意" };
+		if (result === "timeout") return { decision: "超时", blockReason: "主人没有及时回应，视为拒绝，没有执行。" };
+		return { decision: "你拒绝", blockReason: "主人没有同意，没有执行。" };
+	} catch {
+		return { decision: "规则拦截", blockReason: "确认过程出错，没有执行。" };
+	}
+}

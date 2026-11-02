@@ -7,7 +7,12 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { createProfileExtension } from "./extensions/profile.ts";
-import { PROFILE_PATH, SESSIONS_DIR } from "./paths.ts";
+import { createToolSecurityExtension } from "./extensions/tool-security.ts";
+import { LOGS_DIR, PROFILE_PATH, SESSIONS_DIR } from "./paths.ts";
+import type { TieredTool } from "./security/tiers.ts";
+
+// 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
+const TOOLS: TieredTool[] = [];
 
 try {
 	process.loadEnvFile(".env");
@@ -28,17 +33,19 @@ const cwd = process.cwd();
 const resourceLoader = new DefaultResourceLoader({
 	cwd,
 	agentDir: getAgentDir(),
-	extensionFactories: [createProfileExtension(PROFILE_PATH)],
+	extensionFactories: [
+		createProfileExtension(PROFILE_PATH),
+		createToolSecurityExtension({ tools: TOOLS, logsDir: LOGS_DIR }),
+	],
 });
 await resourceLoader.reload();
 
-// 工具分级做好之前不开放任何工具，模型不能动文件、不能跑命令。
 const { session } = await createAgentSession({
 	cwd,
 	model,
 	modelRuntime,
 	resourceLoader,
-	noTools: "all",
+	tools: TOOLS.map((tool) => tool.definition.name),
 	sessionManager: SessionManager.create(cwd, SESSIONS_DIR),
 });
 

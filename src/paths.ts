@@ -5,3 +5,4 @@ export const DATA_DIR = process.env.PA_DATA_DIR ?? resolve(import.meta.dirname, 
 export const PROFILE_PATH = join(DATA_DIR, "profile.json");
 export const SESSIONS_DIR = join(DATA_DIR, "sessions");
 export const MEMORIES_DIR = join(DATA_DIR, "memories");
+export const LOGS_DIR = join(DATA_DIR, "logs");
