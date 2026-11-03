@@ -29,10 +29,7 @@ test("压缩前提炼将被压缩掉的对话，然后压缩照常进行", async
 	await harness.session.prompt(`后来说的话${long}`);
 
 	// 切点落在一轮中间时，Pi 会多要一份这一轮前半段的摘要。
-	harness.faux.setResponses([
-		fauxAssistantMessage([fauxText("压缩后的摘要")]),
-		fauxAssistantMessage([fauxText("压缩后的摘要")]),
-	]);
+	harness.faux.setResponses([fauxAssistantMessage([fauxText("压缩后的摘要")]), fauxAssistantMessage([fauxText("压缩后的摘要")])]);
 	const result = await harness.session.compact();
 
 	assert.equal(calls.length, 1);

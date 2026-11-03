@@ -105,4 +105,3 @@ function askYesNo(rl: ReadlineInterface, question: string, signal: AbortSignal):
 		}
 	});
 }
-

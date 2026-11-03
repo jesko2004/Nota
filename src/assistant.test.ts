@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { promisify } from "node:util";
-import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { type Assistant, createAssistant } from "./assistant.ts";
 import type { Channel, ConfirmRequest, ReplyFooter } from "./channel.ts";
-import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
+import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import { createMemoryRepository, type MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
 import { createFauxSession, type FauxSession } from "./testing/faux-session.ts";
@@ -134,7 +135,11 @@ const toolCall = (name: string, args: Record<string, string>) =>
 beforeEach(async () => {
 	repo = await mkdtemp(join(tmpdir(), "pa-assistant-"));
 	await mkdir(memoriesDir());
-	for (const args of [["init", "-q"], ["config", "user.name", "测试"], ["config", "user.email", "t@example.com"]]) {
+	for (const args of [
+		["init", "-q"],
+		["config", "user.name", "测试"],
+		["config", "user.email", "t@example.com"],
+	]) {
 		await run("git", args, { cwd: repo });
 	}
 	await writeFile(join(repo, ".gitattributes"), "* -text\n");

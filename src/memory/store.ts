@@ -31,9 +31,7 @@ export interface Invalidation {
 	replacedBy?: string;
 }
 
-export type MemoryChange =
-	| { kind: "added"; file: string; memory: Memory }
-	| { kind: "invalidated"; file: string; memory: Memory };
+export type MemoryChange = { kind: "added"; file: string; memory: Memory } | { kind: "invalidated"; file: string; memory: Memory };
 
 export type MemoryChangeHandler = (change: MemoryChange) => Promise<void>;
 
@@ -86,12 +84,7 @@ export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChange
 }
 
 /** 作废一条记忆：只改状态并记下原因，不删除，也不动文件里的其他内容。 */
-export function invalidateMemory(
-	dir: string,
-	id: string,
-	invalidation: Invalidation,
-	onChange?: MemoryChangeHandler,
-): Promise<Memory> {
+export function invalidateMemory(dir: string, id: string, invalidation: Invalidation, onChange?: MemoryChangeHandler): Promise<Memory> {
 	return enqueue(async () => {
 		const reason = singleLine(invalidation.reason);
 		const replacedBy = invalidation.replacedBy;

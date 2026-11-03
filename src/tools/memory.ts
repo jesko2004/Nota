@@ -1,8 +1,8 @@
-import { StringEnum, Type } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { MemoryRepository } from "../memory/repository.ts";
 import { formatMemory, searchMemories, topMemories } from "../memory/search.ts";
-import { MEMORY_TYPES } from "../memory/store.ts";
+import { MEMORY_TYPES, type MemoryType } from "../memory/store.ts";
 import { scrubText } from "../security/audit.ts";
 import type { TieredTool } from "../security/tiers.ts";
 
@@ -25,7 +25,9 @@ export function createMemoryTools(memories: MemoryRepository): TieredTool[] {
 		].join("\n"),
 		parameters: Type.Object({
 			content: Type.String({ description: "要记住的事，一句话，不超过 40 字" }),
-			type: StringEnum(MEMORY_TYPES, {
+			type: Type.Unsafe<MemoryType>({
+				type: "string",
+				enum: [...MEMORY_TYPES],
 				description: "preference 偏好，event 事件，decision 决定，fact 事实，person 人物",
 			}),
 			importance: Type.Optional(Type.Integer({ minimum: 1, maximum: 5, description: "1 琐碎到 5 非常重要，默认 3" })),
@@ -60,9 +62,7 @@ export function createMemoryTools(memories: MemoryRepository): TieredTool[] {
 		].join("\n"),
 		parameters: Type.Object({
 			query: Type.String({ description: "关键词，多个用空格分开" }),
-			include_invalidated: Type.Optional(
-				Type.Boolean({ description: "连已作废的一起查，用于回答“我以前住哪”这类问题，默认 false" }),
-			),
+			include_invalidated: Type.Optional(Type.Boolean({ description: "连已作废的一起查，用于回答“我以前住哪”这类问题，默认 false" })),
 		}),
 		async execute(_toolCallId, params) {
 			const all = await memories.read();

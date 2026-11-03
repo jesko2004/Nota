@@ -95,7 +95,14 @@ test("见过的编号来自每句话带上的记忆和工具结果", () => {
 		{ role: "user", content: "你好", timestamp: 1 },
 		{ role: "custom", customType: "turn_context", content: "", display: false, details: { memoryIds: ["m001"] }, timestamp: 2 },
 		{ role: "custom", customType: "别的", content: "", display: false, details: { memoryIds: ["m009"] }, timestamp: 3 },
-		{ role: "toolResult", toolCallId: "1", toolName: "recall", content: [{ type: "text", text: "[m002] 甲\n[m003] 乙" }], isError: false, timestamp: 4 },
+		{
+			role: "toolResult",
+			toolCallId: "1",
+			toolName: "recall",
+			content: [{ type: "text", text: "[m002] 甲\n[m003] 乙" }],
+			isError: false,
+			timestamp: 4,
+		},
 	] as AgentMessage[];
 	assert.deepEqual([...shownMemoryIds(messages)].sort(), ["m001", "m002", "m003"]);
 });

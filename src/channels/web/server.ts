@@ -41,7 +41,8 @@ const PUBLIC_FILES: Record<string, { file: string; type: string }> = {
 
 // 页面不加载任何外部资源，模型的回答里就算有图片链接，也没法把数据带出去。
 const SECURITY_HEADERS = {
-	"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+	"Content-Security-Policy":
+		"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 	"X-Content-Type-Options": "nosniff",
 	"X-Frame-Options": "DENY",
 	"Referrer-Policy": "no-referrer",

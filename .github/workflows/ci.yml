@@ -1,0 +1,43 @@
+name: 检查
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: 类型、规范和测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  image:
+    name: 镜像能构建并启动
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t assistant .
+      # 用假的 key 启动，只看程序能不能起来，不会调用模型。
+      - name: 启动并检查 /health
+        run: |
+          docker run -d --name assistant -p 127.0.0.1:8765:8765 \
+            -e DEEPSEEK_API_KEY=not-a-real-key -e PA_WEB_TOKEN=not-a-real-token assistant
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs assistant
+          exit 1

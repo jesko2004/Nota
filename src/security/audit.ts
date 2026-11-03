@@ -38,9 +38,7 @@ export function redactValue(value: unknown): unknown {
 	if (typeof value === "string") return scrubText(value);
 	if (Array.isArray(value)) return value.map(redactValue);
 	if (value && typeof value === "object") {
-		return Object.fromEntries(
-			Object.entries(value).map(([name, item]) => [name, SENSITIVE_NAME.test(name) ? MASK : redactValue(item)]),
-		);
+		return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, SENSITIVE_NAME.test(name) ? MASK : redactValue(item)]));
 	}
 	return value;
 }

@@ -8,8 +8,8 @@ import {
 	type Conversation,
 	type ConversationOptions,
 	type ConversationSession,
-	createConversation,
 	type CutReason,
+	createConversation,
 } from "./conversation.ts";
 
 const MINUTE = 60_000;

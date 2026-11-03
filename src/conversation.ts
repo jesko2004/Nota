@@ -17,7 +17,7 @@ export interface ConversationOptions {
 	/** 每天几点兜底切一次（本地时间，0 到 23）。 */
 	dailyCutHour: number;
 	/** 一段对话结束时调用，比如提炼记忆。返回的内容会写进切分日志。 */
-	onSessionEnd?: (messages: AgentMessage[], reason: CutReason, sessionId: string) => Promise<object | undefined | void>;
+	onSessionEnd?: (messages: AgentMessage[], reason: CutReason, sessionId: string) => Promise<object | undefined>;
 	/** 自动切分后通知渠道，手动切分和退出不通知。 */
 	onAutoCut?: (reason: CutReason) => void;
 	now?: () => number;
@@ -57,7 +57,7 @@ export async function createConversation(options: ConversationOptions): Promise<
 	const endSession = async (reason: CutReason): Promise<boolean> => {
 		const messages = session.state.messages;
 		if (!hasConversation(messages)) return false;
-		let extraction: object | undefined | void;
+		let extraction: object | undefined;
 		try {
 			extraction = await options.onSessionEnd?.(messages, reason, session.sessionId);
 		} catch (error) {
@@ -89,15 +89,12 @@ export async function createConversation(options: ConversationOptions): Promise<
 		if (await cutNow("daily")) options.onAutoCut?.("daily");
 	};
 
-	const timer = setInterval(
-		() => {
-			void enqueue(cutIfDue).catch((error) => {
-				const message = error instanceof Error ? error.message : String(error);
-				console.warn(`\n[对话] 自动切分失败：${message}`);
-			});
-		},
-		CHECK_INTERVAL_MS,
-	);
+	const timer = setInterval(() => {
+		void enqueue(cutIfDue).catch((error) => {
+			const message = error instanceof Error ? error.message : String(error);
+			console.warn(`\n[对话] 自动切分失败：${message}`);
+		});
+	}, CHECK_INTERVAL_MS);
 	timer.unref();
 
 	return {

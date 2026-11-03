@@ -5,6 +5,7 @@ import type { Assistant } from "../assistant.ts";
 import { createTerminalChannel, type TerminalChannel } from "./terminal.ts";
 
 // 模拟真实终端（isTTY），和用户的 PowerShell 一样会重绘提示符。管道测试发现不了显示问题。
+// biome-ignore lint/suspicious/noControlCharactersInRegex: 终端的转义序列就是以控制字符开头的。
 const CURSOR_UP = /\x1b\[\d*A/;
 
 let input: PassThrough;

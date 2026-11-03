@@ -2,7 +2,7 @@ import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-a
 import { askChannel, type Channel, type ChannelReply, createToolConfirm, type ReplyFooter } from "./channel.ts";
 import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
 import { runCommand } from "./commands.ts";
-import { createConversation, type CutReason } from "./conversation.ts";
+import { type CutReason, createConversation } from "./conversation.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
@@ -66,9 +66,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			return notices;
 		},
 		extraExtensions: [
-			createExtractBeforeCompactExtension((messages, sessionId) =>
-				extractMemories(messages, sessionId, undoneInConversation),
-			),
+			createExtractBeforeCompactExtension((messages, sessionId) => extractMemories(messages, sessionId, undoneInConversation)),
 		],
 	};
 
@@ -131,7 +129,9 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				confirm: async (question) => (await askChannel(channel, { question }, options.confirmTimeoutMs)) === "approved",
 				onUndone(description) {
 					undoneInConversation.push(description);
-					undoNotices.push(`用户刚撤销了这次记忆变化：${description}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`);
+					undoNotices.push(
+						`用户刚撤销了这次记忆变化：${description}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
+					);
 				},
 			}),
 		);
@@ -151,7 +151,12 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		citationFilter = createCitationFilter();
 		const current = channel.beginReply();
 		reply = current;
-		const stats = { usage: emptyUsage(), tools: [] as string[], model: undefined as string | undefined, error: undefined as string | undefined };
+		const stats = {
+			usage: emptyUsage(),
+			tools: [] as string[],
+			model: undefined as string | undefined,
+			error: undefined as string | undefined,
+		};
 		turn = stats;
 		const startedAt = Date.now();
 		try {
@@ -214,7 +219,9 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				if (answer !== "approved") return;
 				const memory = await conversation.exclusive(() => memories.invalidate(id, { reason: "用户点了作废" }));
 				undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
-				undoNotices.push(`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`);
+				undoNotices.push(
+					`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
+				);
 				await channel.send(`已作废：${memory.content}`);
 			} catch (error) {
 				await channel.send(`作废失败：${error instanceof Error ? error.message : String(error)}`);

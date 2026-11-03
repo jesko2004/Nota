@@ -1,8 +1,9 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { createToolConfirm } from "../channel.ts";
 import { createTerminalChannel } from "../channels/terminal.ts";
 import { createToolSecurityExtension } from "../extensions/tool-security.ts";
@@ -28,12 +29,7 @@ function demoTool(name: string, tier: ToolTier): TieredTool {
 }
 
 const confirmOnly = process.argv.includes("--confirm");
-const tools = [
-	demoTool("read_note", "L0"),
-	demoTool("save_note", "L1"),
-	demoTool("send_message", "L2"),
-	demoTool("pay", "L3"),
-];
+const tools = [demoTool("read_note", "L0"), demoTool("save_note", "L1"), demoTool("send_message", "L2"), demoTool("pay", "L3")];
 const sendMessage: [string, Record<string, string>] = ["send_message", { text: "发给同事的消息" }];
 const script: [string, Record<string, string>][] = confirmOnly
 	? [sendMessage]

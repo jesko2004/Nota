@@ -1,13 +1,5 @@
 import { commitFiles } from "../git.ts";
-import {
-	addMemory,
-	type Invalidation,
-	invalidateMemory,
-	type Memory,
-	type MemoryChange,
-	type NewMemory,
-	readMemories,
-} from "./store.ts";
+import { addMemory, type Invalidation, invalidateMemory, type Memory, type MemoryChange, type NewMemory, readMemories } from "./store.ts";
 
 export interface MemoryRepository {
 	read(): Promise<Memory[]>;

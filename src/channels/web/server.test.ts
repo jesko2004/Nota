@@ -156,7 +156,11 @@ test("上云后用地址访问：只放行名单里的 Host", async () => {
 });
 
 test("只接受 JSON，普通表单发不进来；内容太大或不合法都拒绝", async () => {
-	const form = await fetch(`${base}/message`, { method: "POST", headers: { ...auth, "Content-Type": "text/plain" }, body: '{"text":"你好"}' });
+	const form = await fetch(`${base}/message`, {
+		method: "POST",
+		headers: { ...auth, "Content-Type": "text/plain" },
+		body: '{"text":"你好"}',
+	});
 	assert.equal(form.status, 415);
 	assert.equal((await post("/message", { text: "长".repeat(300_000) })).status, 400);
 	assert.equal((await post("/message", { text: "  " })).status, 400);
@@ -191,7 +195,10 @@ test("没有文字的回复不显示空气泡", async () => {
 	const stream = await openEvents();
 	await post("/message", { text: "你好" });
 	await stream.waitFor("notice");
-	assert.equal(stream.events.some((event) => event.type === "reply-end" || event.type === "reply-start"), false);
+	assert.equal(
+		stream.events.some((event) => event.type === "reply-end" || event.type === "reply-start"),
+		false,
+	);
 });
 
 test("消息按顺序一句句处理", async () => {

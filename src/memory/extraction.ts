@@ -25,11 +25,7 @@ export interface ExtractionSummary {
 }
 
 /** undone 是用户在这段对话里撤销过的记忆变化：对话原文还在，不告诉模型的话它会再记回来。 */
-export type ExtractMemories = (
-	messages: AgentMessage[],
-	sessionId: string,
-	undone?: string[],
-) => Promise<ExtractionSummary | undefined>;
+export type ExtractMemories = (messages: AgentMessage[], sessionId: string, undone?: string[]) => Promise<ExtractionSummary | undefined>;
 
 interface ExtractionResult {
 	add: unknown[];

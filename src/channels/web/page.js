@@ -361,7 +361,7 @@ function showChat() {
 
 async function sendText(text) {
 	const response = await api("/message", { text }).catch(() => null);
-	if (!response || !response.ok) addNotice("没发出去，请检查连接。");
+	if (!response?.ok) addNotice("没发出去，请检查连接。");
 	return Boolean(response?.ok);
 }
 

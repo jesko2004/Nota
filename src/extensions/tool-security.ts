@@ -23,10 +23,7 @@ export function createToolSecurityExtension({ tools, logsDir, confirm }: ToolSec
 		});
 
 		pi.on("tool_call", async (event) => {
-			const verdict = await decideToolCall(
-				{ name: event.toolName, args: event.input, tier: tiers.get(event.toolName) },
-				confirm,
-			);
+			const verdict = await decideToolCall({ name: event.toolName, args: event.input, tier: tiers.get(event.toolName) }, confirm);
 			const call = calls.get(event.toolCallId);
 			if (call) call.decision = verdict.decision;
 			return verdict.blockReason ? { block: true, reason: verdict.blockReason } : undefined;

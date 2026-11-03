@@ -1,0 +1,8 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": { "includes": ["src/**/*.ts", "src/**/*.js", "*.json", ".github/**/*.yml"] },
+	"formatter": { "indentStyle": "tab", "lineWidth": 140, "lineEnding": "lf" },
+	"javascript": { "formatter": { "quoteStyle": "double" } },
+	"linter": { "rules": { "preset": "recommended" } }
+}

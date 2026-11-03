@@ -3,8 +3,9 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { fauxAssistantMessage, fauxText, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { AuditEntry } from "../security/audit.ts";
 import type { ConfirmToolCall, TieredTool, ToolTier } from "../security/tiers.ts";
 import { createFauxSession } from "../testing/faux-session.ts";
@@ -51,7 +52,10 @@ async function callTool(
 	}
 	const [file] = await readdir(logsDir);
 	const raw = await readFile(join(logsDir, file), "utf8");
-	return raw.trim().split("\n").map((line) => JSON.parse(line));
+	return raw
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
 }
 
 beforeEach(async () => {

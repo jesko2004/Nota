@@ -44,9 +44,7 @@ test("编号跨文件连续，同一文件的记忆之间空一行", async () =>
 });
 
 test("同时写入不会拿到重复编号", async () => {
-	const memories = await Promise.all(
-		Array.from({ length: 10 }, (_, i) => addMemory(dir, { ...coriander, content: `第 ${i} 条` })),
-	);
+	const memories = await Promise.all(Array.from({ length: 10 }, (_, i) => addMemory(dir, { ...coriander, content: `第 ${i} 条` })));
 	assert.equal(new Set(memories.map((memory) => memory.id)).size, 10);
 	assert.equal((await readMemories(dir)).length, 10);
 });

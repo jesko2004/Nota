@@ -17,11 +17,7 @@ export interface FauxSession {
 }
 
 /** 用假模型跑真实的 Pi 会话：不花钱、不联网，脚本决定模型说什么、调什么工具。 */
-export async function createFauxSession(
-	dir: string,
-	extensionFactories: ExtensionFactory[],
-	tools: string[] = [],
-): Promise<FauxSession> {
+export async function createFauxSession(dir: string, extensionFactories: ExtensionFactory[], tools: string[] = []): Promise<FauxSession> {
 	const faux = registerFauxProvider();
 	const model = faux.getModel();
 	const modelRuntime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null });

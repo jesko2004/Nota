@@ -110,7 +110,17 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 		session.dispose();
 
 		const failures = findFailures(task, { answer, tools, memories: await memories.read() });
-		return { id: task.id, note: task.note, prompt: task.prompt, answer, tools, passed: failures.length === 0, failures, durationMs, costUsd };
+		return {
+			id: task.id,
+			note: task.note,
+			prompt: task.prompt,
+			answer,
+			tools,
+			passed: failures.length === 0,
+			failures,
+			durationMs,
+			costUsd,
+		};
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

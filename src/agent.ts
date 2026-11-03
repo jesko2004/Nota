@@ -2,8 +2,8 @@ import {
 	type CreateAgentSessionOptions,
 	createAgentSession,
 	DefaultResourceLoader,
-	getAgentDir,
 	type ExtensionFactory,
+	getAgentDir,
 	type ModelRuntime,
 	type SessionManager,
 } from "@earendil-works/pi-coding-agent";
