@@ -21,6 +21,7 @@ export function createPrintChannel(output: Pick<Writable, "write"> = process.std
 			print(text);
 		},
 		async confirm(request) {
+			for (const line of request.details ?? []) print(line);
 			print(`（需要确认，已自动拒绝：${request.question}）`);
 			return "rejected";
 		},

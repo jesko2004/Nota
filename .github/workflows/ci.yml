@@ -41,3 +41,8 @@ jobs:
           done
           docker logs assistant
           exit 1
+      - name: 收到退出信号时正常收尾
+        run: |
+          docker stop --time 30 assistant
+          docker logs assistant
+          test "$(docker inspect --format '{{.State.ExitCode}}' assistant)" = "0"

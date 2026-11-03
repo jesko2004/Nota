@@ -15,10 +15,8 @@ if (args.length === 0 || (dataFlag !== -1 && !keptDir)) {
 }
 
 const dataDir = keptDir ? resolve(keptDir) : await mkdtemp(join(tmpdir(), "pa-try-"));
-// 要在加载助理之前设好，paths.ts 一加载就会读。.env 不会覆盖已有的值，所以试用不会推备份、发心跳。
+// 要在加载助理之前设好，paths.ts 一加载就会读。试用不启动后台服务，所以不会推备份、发心跳。
 process.env.PA_DATA_DIR = dataDir;
-process.env.PA_BACKUP_REMOTE = "";
-process.env.PA_HEARTBEAT_URL = "";
 
 const { startAssistant } = await import("./bootstrap.ts");
 const { createPrintChannel } = await import("./channels/print.ts");

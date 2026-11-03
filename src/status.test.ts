@@ -3,7 +3,7 @@ import { appendFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { backupAlert, type HeartbeatState, readLastBackup, recordBackup, type StatusInput, shortReason, statusReport } from "./status.ts";
+import { backupAlert, describeBackup, readLastBackup, recordBackup, type StatusInput, shortReason, statusReport } from "./status.ts";
 import { recordUsage } from "./usage.ts";
 
 let logs: string;
@@ -15,11 +15,9 @@ const input = (extra: Partial<StatusInput> = {}): StatusInput => ({
 	logsDir: logs,
 	dataDir: logs,
 	startedAt: at(1, 9),
-	backupHour: 3,
-	backupRemoteSet: true,
 	budget: 1,
 	activeMemories: async () => 6,
-	heartbeat: (): HeartbeatState => "off",
+	serviceLines: async () => ["备份：一切正常", "心跳：没设置"],
 	now: at(3, 12),
 	...extra,
 });
@@ -57,23 +55,22 @@ test("报错只留真正的原因，不带地址里的令牌", () => {
 	assert.doesNotMatch(reason, /secret-token/);
 });
 
-test("/status：版本、运行时间、记忆、备份、心跳、花费和磁盘都有", async () => {
-	await recordBackup(logs, { ok: true, pushed: true }, at(3, 3));
+test("/status：版本、运行时间、记忆、后台服务、花费和磁盘都有", async () => {
 	await recordUsage(logs, { kind: "chat", input: 1, output: 1, cacheRead: 0, cost: 0.5, durationMs: 1 }, at(3));
 	const report = await statusReport(input());
 	assert.match(report, /版本：abc123，已运行 2 天 3 小时/);
 	assert.match(report, /模型：deepseek\/deepseek-flash/);
 	assert.match(report, /记忆：生效 6 条/);
-	assert.match(report, /备份：上次成功 2026-11-03 03:00:00，已推到远程/);
+	assert.match(report, /备份：一切正常/);
 	assert.match(report, /心跳：没设置/);
 	assert.match(report, /花费：今天约 \$0\.50，每日预算 \$1\.00/);
 	assert.match(report, /磁盘：剩余 [\d.]+ GB/);
 });
 
-test("/status 如实说出备份和心跳的问题", async () => {
-	assert.match(await statusReport(input({ backupRemoteSet: false })), /还没备份过，每天 3 点执行，没设备份地址/);
-	await recordBackup(logs, { ok: false, pushed: false, error: "连不上" }, at(3, 3));
-	const report = await statusReport(input({ heartbeat: () => "failing" }));
-	assert.match(report, /备份：上次失败（2026-11-03 03:00:00）：连不上/);
-	assert.match(report, /心跳：发送失败/);
+test("备份状况如实说出来", () => {
+	const time = new Date(at(3, 3)).toISOString();
+	assert.match(describeBackup(undefined, 3, false), /还没备份过，每天 3 点执行，没设备份地址/);
+	assert.equal(describeBackup(undefined, 3, true), "还没备份过，每天 3 点执行");
+	assert.equal(describeBackup({ time, ok: true, pushed: true }, 3, true), "上次成功 2026-11-03 03:00:00，已推到远程");
+	assert.equal(describeBackup({ time, ok: false, pushed: false, error: "连不上" }, 3, true), "上次失败（2026-11-03 03:00:00）：连不上");
 });

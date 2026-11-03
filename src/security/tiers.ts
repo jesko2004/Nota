@@ -1,7 +1,8 @@
 import type { defineTool } from "@earendil-works/pi-coding-agent";
 
 /** L0 只读，自动；L1 可撤回的写，自动并记日志；L2 对外或不可撤回，要用户确认；L3 禁止。 */
-export type ToolTier = "L0" | "L1" | "L2" | "L3";
+export const TOOL_TIERS = ["L0", "L1", "L2", "L3"] as const;
+export type ToolTier = (typeof TOOL_TIERS)[number];
 
 export interface TieredTool {
 	tier: ToolTier;

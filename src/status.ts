@@ -11,19 +11,16 @@ export interface BackupRecord {
 	error?: string;
 }
 
-export type HeartbeatState = "off" | "ok" | "failing";
-
 export interface StatusInput {
 	version: string;
 	modelName: string;
 	logsDir: string;
 	dataDir: string;
 	startedAt: number;
-	backupHour: number;
-	backupRemoteSet: boolean;
 	budget: number;
 	activeMemories: () => Promise<number>;
-	heartbeat: () => HeartbeatState;
+	/** 各后台服务自己报告的状况。 */
+	serviceLines: () => Promise<string[]>;
 	now?: number;
 }
 
@@ -83,23 +80,17 @@ export async function statusReport(input: StatusInput): Promise<string> {
 		`版本：${input.version}，已运行 ${formatDuration(now - input.startedAt)}`,
 		`模型：${input.modelName}`,
 		`记忆：生效 ${await input.activeMemories()} 条`,
-		`备份：${describeBackup(await readLastBackup(input.logsDir), input)}`,
-		`心跳：${describeHeartbeat(input.heartbeat())}`,
+		...(await input.serviceLines()),
 		`花费：今天约 ${formatUsd(today.cost)}${input.budget > 0 ? `，每日预算 ${formatUsd(input.budget)}` : ""}`,
 		`磁盘：${await describeDisk(input.dataDir)}`,
 	];
 	return lines.join("\n");
 }
 
-function describeBackup(last: BackupRecord | undefined, input: StatusInput): string {
-	if (!last) return `还没备份过，每天 ${input.backupHour} 点执行${input.backupRemoteSet ? "" : "，没设备份地址，只会存在本地"}`;
+export function describeBackup(last: BackupRecord | undefined, backupHour: number, remoteSet: boolean): string {
+	if (!last) return `还没备份过，每天 ${backupHour} 点执行${remoteSet ? "" : "，没设备份地址，只会存在本地"}`;
 	if (!last.ok) return `上次失败（${formatTime(last.time)}）：${last.error ?? "未知原因"}`;
 	return `上次成功 ${formatTime(last.time)}${last.pushed ? "，已推到远程" : "，只存在本地"}`;
-}
-
-function describeHeartbeat(state: HeartbeatState): string {
-	if (state === "off") return "没设置";
-	return state === "ok" ? "正常" : "发送失败";
 }
 
 async function describeDisk(dir: string): Promise<string> {

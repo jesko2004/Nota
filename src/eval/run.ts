@@ -7,6 +7,7 @@ import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type AssistantModel, createAssistantSession, DEFAULT_MODEL, pickModel } from "../agent.ts";
 import { createMemoryRepository } from "../memory/repository.ts";
 import { SYSTEM_PROMPT_PATH } from "../paths.ts";
+import { createMemoryTools } from "../tools/memory.ts";
 import { type EvalTask, findFailures } from "./checks.ts";
 
 // 用虚构的用户和记忆测试：不碰真实数据，题目和结果也可以放心公开。
@@ -81,6 +82,7 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 			promptPath: SYSTEM_PROMPT_PATH,
 			logsDir: join(dir, "logs"),
 			memories,
+			tools: createMemoryTools(memories),
 			sessionManager: SessionManager.inMemory(dir),
 		});
 

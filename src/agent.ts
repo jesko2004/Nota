@@ -11,7 +11,6 @@ import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
-import { createMemoryTools } from "./tools/memory.ts";
 
 export type AssistantModel = NonNullable<CreateAgentSessionOptions["model"]>;
 
@@ -23,6 +22,8 @@ export interface AssistantSessionOptions {
 	promptPath: string;
 	logsDir: string;
 	memories: MemoryRepository;
+	/** 模型能用的全部工具，都要标明级别。 */
+	tools: TieredTool[];
 	sessionManager: SessionManager;
 	/** L2 工具的确认渠道。没有时 L2 工具一律拦截。 */
 	confirm?: ConfirmToolCall;
@@ -33,8 +34,8 @@ export interface AssistantSessionOptions {
 
 /** 创建一个助理会话：私人助理提示词、带级别的工具和审计都在这里装好。聊天、实测和以后的渠道共用。 */
 export async function createAssistantSession(options: AssistantSessionOptions) {
-	// 模型能用的全部工具，都要标明级别。没列在这里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
-	const tools: TieredTool[] = createMemoryTools(options.memories);
+	// 没列在 tools 里的，包括 Pi 内置的 bash 和文件工具，模型都拿不到。
+	const { tools } = options;
 
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: options.cwd,
