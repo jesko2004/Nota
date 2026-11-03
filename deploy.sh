@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 
 git pull --ff-only
-if ! docker compose up -d --build --wait --wait-timeout 180; then
+if ! APP_VERSION="$(git rev-parse --short HEAD)" docker compose up -d --build --wait --wait-timeout 180; then
 	docker compose logs --tail 30
 	echo "更新失败：助理没有正常启动，看上面的日志。"
 	exit 1

@@ -24,6 +24,10 @@ export interface AssistantOptions {
 	dailyCutHour: number;
 	/** 每天最多花多少美元，到了就暂停回答。不设或为 0 时不限制。 */
 	dailyBudgetUsd?: number;
+	/** /status 显示的运行状况。 */
+	statusReport?: () => Promise<string>;
+	/** 取走后台要告诉用户的事，比如备份失败。用户下次说话时告诉他们，只说一次。 */
+	takeAlerts?: () => string[];
 	extractMemories: ExtractMemories;
 	confirmTimeoutMs?: number;
 	now?: () => number;
@@ -125,6 +129,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			runCommand(text, {
 				memoriesDir,
 				usageReport: () => usageReport(options.logsDir, budget, now()),
+				statusReport: options.statusReport ?? (async () => "查不到运行状况。"),
 				readMemories: () => memories.read(),
 				confirm: async (question) => (await askChannel(channel, { question }, options.confirmTimeoutMs)) === "approved",
 				onUndone(description) {
@@ -200,6 +205,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			if (!text) return;
 			activeChannel = channel;
 			try {
+				for (const alert of options.takeAlerts?.() ?? []) await channel.send(alert);
 				if (text.startsWith("/")) await handleCommand(text, channel);
 				else await handleChat(text, channel);
 			} catch (error) {

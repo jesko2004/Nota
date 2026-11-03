@@ -1,4 +1,5 @@
 import { git } from "./git.ts";
+import { hideUrlCredentials } from "./status.ts";
 
 export interface BackupOptions {
 	dataDir: string;
@@ -34,11 +35,6 @@ export function startDailyJob(hour: number, job: () => Promise<void>, now: () =>
 	return check;
 }
 
-// 备份地址里可能带着访问令牌，git 报错时会把整条命令打印出来，不能进日志。
-function hideUrlCredentials(text: string): string {
-	return text.replace(/(\w+:\/\/)[^/@\s]+@/g, "$1***@");
-}
-
 // 过了今天的钟点才算今天，否则算昨天。
 function dueDate(date: Date, hour: number): string {
 	const due = new Date(date);
@@ -47,7 +43,7 @@ function dueDate(date: Date, hour: number): string {
 }
 
 /** 定时向监控服务报平安：助理挂了，监控收不到就会通知用户。失败只记一次，恢复后再提示。 */
-export function startHeartbeat(url: string, intervalMs = 5 * MINUTE): () => Promise<void> {
+export function startHeartbeat(url: string, intervalMs = 5 * MINUTE, onResult?: (ok: boolean) => void): () => Promise<void> {
 	let failing = false;
 	const beat = async () => {
 		try {
@@ -55,10 +51,12 @@ export function startHeartbeat(url: string, intervalMs = 5 * MINUTE): () => Prom
 			if (!response.ok) throw new Error(`状态码 ${response.status}`);
 			if (failing) console.log("[心跳] 恢复了");
 			failing = false;
+			onResult?.(true);
 		} catch (error) {
 			// 地址里可能带着监控服务的密钥，所以只打印原因，不打印地址。
 			if (!failing) console.warn(`[心跳] 发送失败：${error instanceof Error ? error.message : String(error)}`);
 			failing = true;
+			onResult?.(false);
 		}
 	};
 	void beat();

@@ -13,7 +13,10 @@ RUN npm ci --omit=dev --ignore-scripts --registry="$NPM_REGISTRY"
 COPY src ./src
 COPY defaults ./defaults
 
-ENV NODE_ENV=production \
+# 代码版本，/status 里显示，用来确认部署上去的是哪一版。
+ARG APP_VERSION=
+ENV PA_VERSION=$APP_VERSION \
+	NODE_ENV=production \
 	PA_DATA_DIR=/data \
 	PA_WEB_HOST=0.0.0.0 \
 	PA_WEB_PORT=8765 \

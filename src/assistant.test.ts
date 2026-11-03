@@ -383,3 +383,22 @@ test("空消息不处理", async () => {
 	await assistant.handleMessage("   ", app);
 	assert.deepEqual(app.sent, []);
 });
+
+test("后台要说的事在用户下次说话时告诉用户，只说一次；/status 能查运行状况", async () => {
+	const alerts = ["（备份失败：连不上）"];
+	assistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		dailyCutHour: 4,
+		now: () => time,
+		takeAlerts: () => alerts.splice(0),
+		statusReport: async () => "一切正常",
+		extractMemories: async () => undefined,
+		createSession: async ({ confirm, takeNotices, extraExtensions }) => (await fauxSession(confirm, takeNotices, extraExtensions)).session,
+	});
+	await assistant.handleMessage("/status", app);
+	assert.deepEqual(app.sent, ["（备份失败：连不上）", "一切正常"]);
+	await assistant.handleMessage("/status", app);
+	assert.deepEqual(app.sent, ["（备份失败：连不上）", "一切正常", "一切正常"]);
+});

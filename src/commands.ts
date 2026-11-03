@@ -11,6 +11,8 @@ export interface CommandContext {
 	onUndone: (description: string) => void;
 	/** /cost 显示的用量和花费。 */
 	usageReport: () => Promise<string>;
+	/** /status 显示的运行状况。 */
+	statusReport: () => Promise<string>;
 }
 
 const MEMORY_LIST_LIMIT = 100;
@@ -21,6 +23,7 @@ export const COMMAND_HELP = [
 	"/history [关键词] 看修改历史",
 	"/undo 撤销最近一次记忆变化",
 	"/cost 看用量和花费",
+	"/status 看运行状况",
 	"exit 退出",
 ].join("\n");
 
@@ -37,6 +40,8 @@ export async function runCommand(line: string, context: CommandContext): Promise
 			return undo(context);
 		case "/cost":
 			return context.usageReport();
+		case "/status":
+			return context.statusReport();
 		case "/help":
 			return COMMAND_HELP;
 		default:

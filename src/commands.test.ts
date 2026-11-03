@@ -50,12 +50,15 @@ beforeEach(async () => {
 		},
 		onUndone: (description) => undone.push(description),
 		usageReport: async () => "今天花了很少",
+		statusReport: async () => "一切正常",
 	};
 });
 
-test("/cost 显示用量，/help 里有它", async () => {
+test("/cost 和 /status 显示对应内容，/help 里都有", async () => {
 	assert.equal(await runCommand("/cost", context), "今天花了很少");
+	assert.equal(await runCommand("/status", context), "一切正常");
 	assert.match(await runCommand("/help", context), /\/cost/);
+	assert.match(await runCommand("/help", context), /\/status/);
 });
 
 afterEach(async () => {
