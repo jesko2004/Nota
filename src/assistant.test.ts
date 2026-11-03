@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -15,6 +15,7 @@ import { createMemoryRepository, type MemoryRepository } from "./memory/reposito
 import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
 import { createFauxSession, type FauxSession } from "./testing/faux-session.ts";
 import { createMemoryTools } from "./tools/memory.ts";
+import { recordUsage } from "./usage.ts";
 
 const run = promisify(execFile);
 
@@ -60,6 +61,7 @@ let harnesses: FauxSession[];
 let ran: string[];
 let extracted: { undone: string[] | undefined; messages: number }[];
 let time: number;
+let dailyBudget: number | undefined;
 
 const memoriesDir = () => join(repo, "memories");
 
@@ -85,6 +87,7 @@ async function start(confirmTimeoutMs?: number) {
 		memoriesDir: memoriesDir(),
 		logsDir: join(repo, "logs"),
 		dailyCutHour: 4,
+		dailyBudgetUsd: dailyBudget,
 		confirmTimeoutMs,
 		now: () => time,
 		extractMemories: async (messages, _sessionId, undone) => {
@@ -146,6 +149,7 @@ beforeEach(async () => {
 	ran = [];
 	extracted = [];
 	time = new Date(2026, 10, 2, 12, 0).getTime();
+	dailyBudget = undefined;
 });
 
 afterEach(async () => {
@@ -158,6 +162,49 @@ test("不能边生成边更新的渠道：回复攒成一整条发出", async ()
 	await start();
 	await say("你好", text("你好呀"));
 	assert.deepEqual(app.sent, ["你好呀"]);
+});
+
+const usageEntries = async () =>
+	(await readFile(join(repo, "logs", "usage-2026-11-02.jsonl"), "utf8"))
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+
+test("每轮记一笔：模型、用了哪些工具、耗时，算在同一轮", async () => {
+	await start();
+	await say("我喜欢什么", toolCall("recall", { query: "喜欢" }), text("不知道"));
+	const [entry, ...rest] = await usageEntries();
+	assert.equal(rest.length, 0);
+	assert.equal(entry.kind, "chat");
+	assert.deepEqual(entry.tools, ["recall"]);
+	assert.equal(typeof entry.model, "string");
+	assert.equal(typeof entry.durationMs, "number");
+	assert.equal(entry.error, undefined);
+	assert.ok(entry.session);
+});
+
+test("模型报错也记一笔，算失败", async () => {
+	await start();
+	await say("你好", fauxAssistantMessage([], { stopReason: "error", errorMessage: "余额不足" }));
+	assert.equal((await usageEntries())[0].error, "余额不足");
+});
+
+test("到了每日预算就暂停回答，第二天恢复；命令照常能用", async () => {
+	dailyBudget = 1;
+	await start();
+	await recordUsage(join(repo, "logs"), { kind: "chat", input: 0, output: 0, cacheRead: 0, cost: 1, durationMs: 0 }, time);
+
+	await say("你好", text("不该回答"));
+	assert.equal(app.sent.length, 1);
+	assert.match(app.sent[0], /已到每日预算 \$1\.00/);
+	assert.equal((await usageEntries()).length, 1);
+
+	await assistant.handleMessage("/cost", app);
+	assert.match(app.sent.at(-1) ?? "", /花费：约 \$1\.00，每日预算 \$1\.00/);
+
+	time = new Date(2026, 10, 3, 0, 0).getTime();
+	await assistant.handleMessage("你好", app);
+	assert.equal(app.sent.at(-1), "不该回答");
 });
 
 test("依据行不混进正文，作为附注交给渠道显示", async () => {

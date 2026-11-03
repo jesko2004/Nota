@@ -8,8 +8,11 @@ import { createMemoryRepository } from "./memory/repository.ts";
 import { createOneShotCompletion } from "./one-shot.ts";
 import { DATA_DIR, EXTRACT_PROMPT_PATH, LOGS_DIR, MEMORIES_DIR, PROFILE_PATH, SESSIONS_DIR, SYSTEM_PROMPT_PATH } from "./paths.ts";
 import { readOwnerName } from "./profile.ts";
+import { addUsage, emptyUsage, recordUsage } from "./usage.ts";
 
 const DAILY_CUT_HOUR = Number(process.env.PA_DAILY_CUT_HOUR ?? 4);
+// 平时一天远远花不到，这是防止程序出错时一直调用模型的保险。
+const DEFAULT_DAILY_BUDGET_USD = 1;
 const EXTRACT_TIMEOUT_MS = 90_000;
 const MODEL_SPEC = process.env.PA_MODEL ?? DEFAULT_MODEL;
 
@@ -37,6 +40,7 @@ export async function startAssistant(): Promise<{ assistant: Assistant; modelNam
 		memoriesDir: MEMORIES_DIR,
 		logsDir: LOGS_DIR,
 		dailyCutHour: DAILY_CUT_HOUR,
+		dailyBudgetUsd: Number(process.env.PA_DAILY_BUDGET_USD || DEFAULT_DAILY_BUDGET_USD),
 		extractMemories: createMemoryExtractor({
 			memoriesDir: MEMORIES_DIR,
 			promptPath: EXTRACT_PROMPT_PATH,
@@ -48,6 +52,11 @@ export async function startAssistant(): Promise<{ assistant: Assistant; modelNam
 				cwd,
 				systemPrompt: "你负责整理记忆，只按要求输出 JSON。",
 				timeoutMs: EXTRACT_TIMEOUT_MS,
+				onUsage: (usage, details) => {
+					const tokens = emptyUsage();
+					addUsage(tokens, usage);
+					return recordUsage(LOGS_DIR, { kind: "extract", ...tokens, ...details });
+				},
 			}),
 		}),
 		createSession: (hooks) =>

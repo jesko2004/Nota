@@ -7,6 +7,7 @@ import { createExtractBeforeCompactExtension } from "./extensions/extract-before
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
+import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
 export interface SessionHooks {
 	confirm: ConfirmToolCall;
@@ -21,6 +22,8 @@ export interface AssistantOptions {
 	memoriesDir: string;
 	logsDir: string;
 	dailyCutHour: number;
+	/** 每天最多花多少美元，到了就暂停回答。不设或为 0 时不限制。 */
+	dailyBudgetUsd?: number;
 	extractMemories: ExtractMemories;
 	confirmTimeoutMs?: number;
 	now?: () => number;
@@ -46,6 +49,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	let currentSession: AgentSession | undefined;
 	let reply: ChannelReply | undefined;
 	let citationFilter = createCitationFilter();
+	// 这一轮的用量：一轮可能调用模型好几次。
+	let turn: { usage: TokenUsage; tools: string[]; model?: string; error?: string } | undefined;
+	const now = () => options.now?.() ?? Date.now();
+	const budget = options.dailyBudgetUsd ?? 0;
 
 	// /undo 只改记忆文件，这段对话的上下文里还留着原话，模型和结束时的提炼都不知道它不算数了，所以要告诉它们。
 	let undoneInConversation: string[] = [];
@@ -71,10 +78,16 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
 				reply?.write(citationFilter.feed(event.assistantMessageEvent.delta));
 			}
+			if (event.type === "tool_execution_start") turn?.tools.push(event.toolName);
 			if (event.type === "message_end" && event.message.role === "assistant") {
 				reply?.write(citationFilter.flush());
+				if (turn) {
+					addUsage(turn.usage, event.message.usage);
+					turn.model = event.message.model;
+				}
 				if (event.message.stopReason === "error") {
 					const reason = event.message.errorMessage ?? "未知错误";
+					if (turn) turn.error = reason;
 					void activeChannel?.send(`模型调用失败：${reason}。请检查网络和账户余额。`);
 				}
 			}
@@ -113,6 +126,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		const result = await conversation.exclusive(() =>
 			runCommand(text, {
 				memoriesDir,
+				usageReport: () => usageReport(options.logsDir, budget, now()),
 				readMemories: () => memories.read(),
 				confirm: async (question) => (await askChannel(channel, { question }, options.confirmTimeoutMs)) === "approved",
 				onUndone(description) {
@@ -125,17 +139,45 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	const handleChat = async (text: string, channel: Channel) => {
+		if (budget > 0) {
+			const { cost } = await readDailyUsage(options.logsDir, now());
+			if (cost >= budget) {
+				await channel.send(
+					`今天的花费约 ${formatUsd(cost)}，已到每日预算 ${formatUsd(budget)}，暂停回答，明天 0 点恢复。想提前恢复，调高 PA_DAILY_BUDGET_USD 再重启。`,
+				);
+				return;
+			}
+		}
 		citationFilter = createCitationFilter();
 		const current = channel.beginReply();
 		reply = current;
+		const stats = { usage: emptyUsage(), tools: [] as string[], model: undefined as string | undefined, error: undefined as string | undefined };
+		turn = stats;
+		const startedAt = Date.now();
 		try {
 			await conversation.send(text);
 			reply = undefined;
 			await current.end(await replyFooter());
 		} catch (error) {
 			reply = undefined;
+			stats.error = error instanceof Error ? error.message : String(error);
 			await current.end();
 			throw error;
+		} finally {
+			turn = undefined;
+			await recordUsage(
+				options.logsDir,
+				{
+					kind: "chat",
+					session: currentSession?.sessionId,
+					model: stats.model,
+					...stats.usage,
+					durationMs: Date.now() - startedAt,
+					tools: stats.tools,
+					error: stats.error,
+				},
+				now(),
+			);
 		}
 	};
 

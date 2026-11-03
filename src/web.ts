@@ -28,7 +28,8 @@ if (!LOOPBACK_HOSTS.includes(host) && !process.env.PA_WEB_TOKEN) {
 const token = process.env.PA_WEB_TOKEN || (await readOrCreateToken());
 const { assistant, modelName } = await startAssistant();
 const channel = createWebChannel({ assistant, token, host, port, allowedHosts });
-const linkHost = host === "::1" ? "[::1]" : host;
+// 0.0.0.0 是监听所有地址，不是能打开的地址。
+const linkHost = host === "::1" ? "[::1]" : host === "0.0.0.0" ? "127.0.0.1" : host;
 
 try {
 	const actualPort = await channel.listen();
@@ -36,7 +37,8 @@ try {
 	console.log(`已连接 ${modelName}。`);
 	// 口令是自己设的就不打印：服务器上的日志可能被别人看到。
 	console.log(`网页地址：${process.env.PA_WEB_TOKEN ? `http://${linkHost}:${actualPort}/` : url}`);
-	console.log("关闭助理：在这个窗口按 Ctrl+C 或 Q，会先整理这段对话的记忆。");
+	// 在 Docker 里没有窗口可以按。
+	if (process.stdin.isTTY) console.log("关闭助理：在这个窗口按 Ctrl+C 或 Q，会先整理这段对话的记忆。");
 	if (shouldOpenBrowser) openBrowser(url);
 } catch (error) {
 	if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;

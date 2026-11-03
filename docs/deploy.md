@@ -91,7 +91,7 @@ docker compose up -d
 | 要做的事 | 命令 |
 |---|---|
 | 看日志 | `docker compose logs -f` |
-| 更新代码后重启 | `docker compose up -d --build` |
+| 更新到最新代码并重启 | `sudo sh deploy.sh` |
 | 停止（会先整理记忆） | `docker compose stop` |
 
 ## 注意
