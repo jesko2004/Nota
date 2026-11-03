@@ -159,6 +159,54 @@ test("新增、更新、作废一次做完，只生成一个提交", async () =>
 	assert.equal((await byId("m002"))?.replacedBy, "m003");
 });
 
+test("模型不听话时，撤销过的内容也记不回来，其他内容照常", async () => {
+	reply = JSON.stringify({
+		...empty,
+		add: [
+			{ content: "小明 喜欢吃桃子！", type: "preference" },
+			{ content: "小明下周去东京", type: "event" },
+		],
+	});
+	const summary = await extract(chat, ["新增 m006 「小明喜欢吃桃子」", "新增 m006 「小明喜欢吃桃子」"]);
+	assert.deepEqual(summary, { added: 1, updated: 0, invalidated: 0, skipped: 1 });
+	assert.deepEqual(
+		(await repository().read()).map((memory) => memory.content),
+		["小明下周去东京"],
+	);
+});
+
+test("多加几个字也拦得住；意思相反的新内容不会被误拦", async () => {
+	reply = JSON.stringify({
+		...empty,
+		add: [
+			{ content: "小明喜欢吃桃子，挑水果、点甜品时优先选桃子", type: "preference" },
+			{ content: "喜欢吃桃子", type: "preference" },
+			{ content: "小明不喜欢吃桃子", type: "preference" },
+		],
+	});
+	const summary = await extract(chat, ["新增 m006 「小明喜欢吃桃子」"]);
+	assert.equal(summary?.skipped, 2);
+	assert.deepEqual(
+		(await repository().read()).map((memory) => memory.content),
+		["小明不喜欢吃桃子"],
+	);
+});
+
+test("更新成撤销过的内容也不行，旧记忆保持原样", async () => {
+	await repository().add({ content: "喜欢吃苹果", type: "preference", source: "s" });
+	reply = JSON.stringify({ ...empty, update: [{ id: "m001", content: "喜欢吃桃子", reason: "改口了" }] });
+	const summary = await extract(chat, ["新增 m006 「喜欢吃桃子」"]);
+	assert.equal(summary?.updated, 0);
+	assert.equal(summary?.skipped, 1);
+	assert.equal((await repository().read())[0].status, "active");
+});
+
+test("作废过的内容，同一段对话的提炼也记不回来", async () => {
+	reply = JSON.stringify({ ...empty, add: [{ content: "喜欢喝茶", type: "preference" }] });
+	const summary = await extract(chat, ["作废 m001 「喜欢喝茶」"]);
+	assert.equal(summary?.added, 0);
+});
+
 test("整批提炼能用一次 git revert 撤销", async () => {
 	await repository().add({ content: "住在波士顿", type: "fact", source: "s" });
 	reply = JSON.stringify({ ...empty, update: [{ id: "m001", content: "住在上海", reason: "搬家了" }] });

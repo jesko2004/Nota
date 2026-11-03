@@ -55,7 +55,7 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 			const result = parseExtraction(reply);
 
 			const source = `会话 ${sessionId}，${new Date().toLocaleDateString("sv")}`;
-			const { summary, files } = await applyExtraction(options.memoriesDir, result, active, source);
+			const { summary, files } = await applyExtraction(options.memoriesDir, result, active, source, undone);
 			if (files.size > 0) {
 				await commitFiles(options.memoriesDir, [...files], commitMessage(summary));
 			}
@@ -123,6 +123,7 @@ async function applyExtraction(
 	result: ExtractionResult,
 	active: Memory[],
 	source: string,
+	undone: string[],
 ): Promise<{ summary: ExtractionSummary; files: Set<string> }> {
 	const summary: ExtractionSummary = { added: 0, updated: 0, invalidated: 0, skipped: 0 };
 	const files = new Set<string>();
@@ -130,12 +131,20 @@ async function applyExtraction(
 		files.add(file);
 	};
 	const contents = new Set(active.map((memory) => memory.content));
+	// 提示词已经让模型别记回来，实测 6 次里还是有 5 次记回来了，所以再用代码拦一道。用户真想记，可以直接让助理记住。
+	const undoneContents = undone.flatMap(contentsOfChange).map(normalizeContent);
+	// 模型有时会多加几个字，比如“喜欢吃桃子，点甜品时优先”。“不喜欢吃桃子”不包含原句，不会被拦。
+	const isUndone = (content: string) => {
+		const normalized = normalizeContent(content);
+		return undoneContents.some((item) => normalized.includes(item) || item.includes(normalized));
+	};
 	const activeById = new Map(active.map((memory) => [memory.id, memory]));
 	const addedIds = new Map<number, string>();
 
 	const safeContent = (value: unknown): string | undefined => {
 		const content = typeof value === "string" ? value.trim() : "";
-		return content && scrubText(content) === content && !contents.has(content) ? content : undefined;
+		if (!content || scrubText(content) !== content || contents.has(content)) return undefined;
+		return isUndone(content) ? undefined : content;
 	};
 	// 模型给的每条都可能不合规：编造的编号、不存在的类型。跳过这条，其他照常。
 	const attempt = async (task: () => Promise<boolean>): Promise<void> => {
@@ -195,6 +204,16 @@ function resolveReplacement(value: unknown, addedIds: Map<number, string>): stri
 	const pending = value.match(/^add\[(\d+)\]$/);
 	if (pending) return addedIds.get(Number(pending[1]));
 	return /^m\d+$/.test(value) ? value : undefined;
+}
+
+// 撤销记录的写法是：新增 m006 「内容」。
+function contentsOfChange(change: string): string[] {
+	return [...change.matchAll(/「(.+?)」/g)].map((match) => match[1]);
+}
+
+// 只差空格和标点的算同一句。
+function normalizeContent(content: string): string {
+	return content.replace(/[\s\p{P}]/gu, "").toLowerCase();
 }
 
 function commitMessage({ added, updated, invalidated }: ExtractionSummary): string {
