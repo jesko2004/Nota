@@ -222,6 +222,64 @@ const messageTexts = () =>
 			).trim(),
 		);
 
+async function startWithProfileSuggestions(suggestions: { path: string; value: string; reason?: string }[]) {
+	let pending = suggestions;
+	assistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		profilePath: join(repo, "profile.json"),
+		dailyCutHour: 4,
+		confirmTimeoutMs: 50,
+		now: () => time,
+		extractMemories: async () => {
+			const profileSuggestions = pending;
+			pending = [];
+			return { added: 0, updated: 0, invalidated: 0, skipped: 0, profileSuggestions };
+		},
+		createSession: async ({ confirm, takeNotices, extraExtensions }) => (await fauxSession(confirm, takeNotices, extraExtensions)).session,
+	});
+}
+
+const profileCity = async () => JSON.parse(await readFile(join(repo, "profile.json"), "utf8")).basic.city;
+
+test("画像建议不直接生效：整理记忆后存起来，用户下次说完话再问，同意才改", async () => {
+	await startWithProfileSuggestions([{ path: "basic.city", value: "杭州", reason: "说刚搬到杭州" }]);
+	await say("我刚搬到杭州", text("恭喜"));
+	// 发 /new 时整理记忆，用户这时就在，命令结束后马上问。
+	app.answer = "never";
+	await assistant.handleMessage("/new", app);
+	assert.ok(app.sent.includes("（整理完了，没有需要记的。另有 1 条画像修改等你确认）"));
+	assert.equal(app.asked.length, 1);
+	assert.equal(await profileCity(), undefined);
+
+	app.answer = "approved";
+	await say("你好", text("你好呀"));
+	assert.equal(app.asked.at(-1)?.question, "要把画像里的“城市”改成“杭州”吗？");
+	assert.deepEqual(app.asked.at(-1)?.details, ["现在是：（空）", "原因：说刚搬到杭州"]);
+	assert.equal(await profileCity(), "杭州");
+	assert.equal(app.sent.at(-1), "已更新画像：城市改为“杭州”。不对的话发 /undo。");
+
+	await assistant.handleMessage("/undo", app);
+	assert.equal(await profileCity(), undefined);
+});
+
+test("拒绝的画像建议不再问；没回应的下次再问", async () => {
+	await startWithProfileSuggestions([{ path: "basic.city", value: "杭州" }]);
+	await say("我刚搬到杭州", text("恭喜"));
+	app.answer = "never";
+	await assistant.handleMessage("/new", app);
+	assert.equal(app.asked.length, 1);
+	assert.equal(await profileCity(), undefined);
+
+	app.answer = "rejected";
+	await say("在吗", text("在"));
+	assert.equal(app.asked.length, 2);
+	await say("再见", text("再见"));
+	assert.equal(app.asked.length, 2);
+	assert.equal(await profileCity(), undefined);
+});
+
 test("说记下了却没调用工具：回答之后提醒用户其实没记上", async () => {
 	await start();
 	await say("记住我喜欢绿茶", text("好的，记下了。"));

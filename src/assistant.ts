@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { askChannel, type Channel, type ChannelReply, createToolConfirm, type ReplyFooter } from "./channel.ts";
 import { type Citation, createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
@@ -8,6 +9,13 @@ import { createExtractBeforeCompactExtension } from "./extensions/extract-before
 import { unbackedClaims } from "./honesty.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
+import {
+	applyProfileChange,
+	currentProfileValue,
+	profileLabel,
+	savePendingSuggestions,
+	takePendingSuggestions,
+} from "./memory/profile-suggestions.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
@@ -35,6 +43,8 @@ export interface AssistantOptions {
 	/** 取走后台要告诉用户的事，比如备份失败。用户下次说话时告诉他们，只说一次。 */
 	takeAlerts?: () => string[];
 	extractMemories: ExtractMemories;
+	/** 用户画像文件。有的话，整理记忆时提出的画像修改会先问用户，同意了才写进去。 */
+	profilePath?: string;
 	confirmTimeoutMs?: number;
 	now?: () => number;
 }
@@ -66,6 +76,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	let turn: { usage: TokenUsage; tools: string[]; succeeded: string[]; text: string; model?: string; error?: string } | undefined;
 	const now = () => options.now?.() ?? Date.now();
 	const budget = options.dailyBudgetUsd ?? 0;
+	const pendingProfileFile = join(options.logsDir, "profile-suggestions.json");
 
 	// /undo 只改记忆文件，这段对话的上下文里还留着原话，模型和结束时的提炼都不知道它不算数了，所以要告诉它们。
 	let undoneInConversation: string[] = [];
@@ -121,6 +132,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		// 每日切分在后台发生，整理完说一句就够；手动切分和退出时用户在等，先说一声。
 		if (reason !== "daily") await activeChannel?.send("（正在整理这段对话的记忆……）");
 		const summary = await extractMemories(messages, sessionId, undoneInConversation);
+		// 整理记忆可能发生在退出时或半夜，用户不在，先存起来，等用户下次说话再问。
+		if (options.profilePath && summary?.profileSuggestions) await savePendingSuggestions(pendingProfileFile, summary.profileSuggestions);
 		undoneInConversation = [];
 		undoNotices = [];
 		if (reason === "daily") {
@@ -298,6 +311,31 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		if (correction.note) await handleChat(correction.note, channel);
 	};
 
+	/** 一项项问用户要不要改画像。没回应的留到下次再问，拒绝的就不再问。 */
+	const offerProfileChanges = async (channel: Channel) => {
+		const profilePath = options.profilePath;
+		if (!profilePath) return;
+		const pending = await takePendingSuggestions(pendingProfileFile);
+		const later = [];
+		for (const suggestion of pending) {
+			const current = await currentProfileValue(profilePath, suggestion.path).catch(() => undefined);
+			// 已经是这个值，或者这一项不是文字（比如列表），就不问了。
+			if (current === undefined || current === suggestion.value) continue;
+			const label = profileLabel(suggestion.path);
+			const details = [`现在是：${current || "（空）"}`, ...(suggestion.reason ? [`原因：${suggestion.reason}`] : [])];
+			const answer = await askChannel(
+				channel,
+				{ question: `要把画像里的“${label}”改成“${suggestion.value}”吗？`, details },
+				options.confirmTimeoutMs,
+			);
+			if (answer === "timeout") later.push(suggestion);
+			if (answer !== "approved") continue;
+			await conversation.exclusive(() => applyProfileChange(profilePath, suggestion));
+			await channel.send(`已更新画像：${label}改为“${suggestion.value}”。不对的话发 /undo。`);
+		}
+		await savePendingSuggestions(pendingProfileFile, later);
+	};
+
 	/** 去掉编造的编号，把“依据”换成人能看懂的写法。 */
 	const replyFooter = async (): Promise<ReplyFooter | undefined> => {
 		const tokens = citationFilter.citations();
@@ -315,6 +353,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				for (const alert of options.takeAlerts?.() ?? []) await channel.send(alert);
 				if (text.startsWith("/")) await handleCommand(text, channel);
 				else await handleText(text, channel);
+				// 回答完再问，不让用户的这句话等着。
+				await offerProfileChanges(channel);
 			} catch (error) {
 				await channel.send(`出错了：${error instanceof Error ? error.message : String(error)}`);
 			}
@@ -341,11 +381,13 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 }
 
-function describeExtraction({ added, updated, invalidated }: ExtractionSummary): string {
+function describeExtraction({ added, updated, invalidated, profileSuggestions }: ExtractionSummary): string {
 	const parts = [
 		added > 0 ? `新增 ${added} 条` : "",
 		updated > 0 ? `更新 ${updated} 条` : "",
 		invalidated > 0 ? `作废 ${invalidated} 条` : "",
 	].filter(Boolean);
-	return parts.length > 0 ? `记忆整理完了：${parts.join("，")}` : "整理完了，没有需要记的";
+	const summary = parts.length > 0 ? `记忆整理完了：${parts.join("，")}` : "整理完了，没有需要记的";
+	const count = profileSuggestions?.length ?? 0;
+	return count > 0 ? `${summary}。另有 ${count} 条画像修改等你确认` : summary;
 }

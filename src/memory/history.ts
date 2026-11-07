@@ -7,12 +7,25 @@ export interface MemoryChangeCommit {
 
 const HISTORY_LIMIT = 20;
 const UNDO_SEARCH_LIMIT = 500;
+// 画像也是记忆的一部分：改画像的提交也要能查到、能撤销。:(top) 表示从仓库根目录算，在哪个子目录运行都对。
+const PROFILE_PATHSPEC = ":(top)profile.json";
 
 /** 记忆的修改历史，最新的在前。带关键词时只看改动里出现过这个词的提交。 */
 export async function memoryHistory(dir: string, keyword?: string): Promise<string[]> {
 	const log = async (...filter: string[]) => {
-		const { stdout } = await git(dir, "log", `-n${HISTORY_LIMIT}`, "--date=short", "--format=%ct %h %ad %s", ...filter, "--", ".");
-		return stdout.split("\n").filter(Boolean);
+		const { stdout } = await git(
+			dir,
+			"log",
+			`-n${HISTORY_LIMIT}`,
+			"--date=short",
+			"--format=%ct %h %ad %s",
+			...filter,
+			"--",
+			".",
+			PROFILE_PATHSPEC,
+		);
+		// 只看记忆的变化和对它的撤销。用户自己改画像、建仓库这类提交不算。
+		return stdout.split("\n").filter((line) => / (memory:|Revert "memory:)/.test(line));
 	};
 	// -S 只找到内容增减的提交；作废只改状态，原文没变，要靠提交信息里的原文找到它。
 	const lines = keyword ? [...(await log(`-S${keyword}`)), ...(await log(`--grep=${keyword}`, "--fixed-strings"))] : await log();
@@ -25,7 +38,7 @@ export async function memoryHistory(dir: string, keyword?: string): Promise<stri
  * 撤销产生的提交不算记忆变化，所以连续撤销会一步步往前退，不会撤销上一次撤销。
  */
 export async function findLastMemoryChange(dir: string): Promise<MemoryChangeCommit | undefined> {
-	const { stdout } = await git(dir, "log", `-n${UNDO_SEARCH_LIMIT}`, "--format=%H%x00%s%x00%b%x01", "--", ".");
+	const { stdout } = await git(dir, "log", `-n${UNDO_SEARCH_LIMIT}`, "--format=%H%x00%s%x00%b%x01", "--", ".", PROFILE_PATHSPEC);
 	const reverted = new Set<string>();
 	for (const record of stdout.split("\x01")) {
 		const [sha, subject, body] = record.trim().split("\0");
@@ -51,8 +64,8 @@ export async function memoryHead(dir: string): Promise<string | undefined> {
  * 整段对话的提炼不算：每日切分可能正好发生在一轮开始时，它属于上一段对话。
  */
 export async function memoryChangesBetween(dir: string, from: string, to: string): Promise<MemoryChangeCommit[]> {
-	const { stdout } = await git(dir, "log", "--format=%H%x00%s%x00%b%x01", `${from}..HEAD`, "--", ".");
-	const { stdout: inRange } = await git(dir, "log", "--format=%H", `${from}..${to}`, "--", ".");
+	const { stdout } = await git(dir, "log", "--format=%H%x00%s%x00%b%x01", `${from}..HEAD`, "--", ".", PROFILE_PATHSPEC);
+	const { stdout: inRange } = await git(dir, "log", "--format=%H", `${from}..${to}`, "--", ".", PROFILE_PATHSPEC);
 	const wanted = new Set(inRange.split("\n").filter(Boolean));
 	const reverted = new Set<string>();
 	const changes: MemoryChangeCommit[] = [];

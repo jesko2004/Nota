@@ -289,10 +289,22 @@ test("一次最多新增 10 条", async () => {
 	assert.equal(summary?.skipped, 5);
 });
 
-test("没什么可记时不提交，日志里留下画像建议", async () => {
+test("没什么可记时不提交；画像建议记进日志，并交给调用方去问用户，格式不对的丢掉", async () => {
 	const before = await commitCount();
-	reply = JSON.stringify({ ...empty, profile_suggestions: [{ path: "basic.city", value: "东京", reason: "x" }] });
-	assert.deepEqual(await extract(), { added: 0, updated: 0, invalidated: 0, skipped: 0 });
+	reply = JSON.stringify({
+		...empty,
+		profile_suggestions: [
+			{ path: "basic.city", value: "东京", reason: "x" },
+			{ path: "people", value: "老王" },
+		],
+	});
+	assert.deepEqual(await extract(), {
+		added: 0,
+		updated: 0,
+		invalidated: 0,
+		skipped: 0,
+		profileSuggestions: [{ path: "basic.city", value: "东京", reason: "x" }],
+	});
 	assert.equal(await commitCount(), before);
 	const [entry] = await extractionLog();
 	assert.equal(entry.session, "s_0120");

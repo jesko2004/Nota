@@ -46,6 +46,7 @@ export async function startAssistant(): Promise<{ assistant: Assistant; modelNam
 		memoriesDir: MEMORIES_DIR,
 		logsDir: LOGS_DIR,
 		dailyCutHour: config.dailyCutHour,
+		profilePath: PROFILE_PATH,
 		dailyBudgetUsd: config.dailyBudgetUsd,
 		takeAlerts: () => alerts.splice(0),
 		statusReport: () =>

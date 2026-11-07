@@ -4,6 +4,7 @@ import type { AgentMessage } from "../conversation.ts";
 import { commitFiles } from "../git.ts";
 import { scrubText } from "../security/audit.ts";
 import { messagesHaveExternalContent } from "../security/external.ts";
+import { type ProfileSuggestion, validSuggestions } from "./profile-suggestions.ts";
 import { formatMemory, searchMemories, topMemories } from "./search.ts";
 import { addMemory, invalidateMemory, MEMORY_TYPES, type Memory, type MemoryType, readMemories } from "./store.ts";
 
@@ -25,6 +26,8 @@ export interface ExtractionSummary {
 	invalidated: number;
 	/** 模型给的内容不合规、被跳过的条数。 */
 	skipped: number;
+	/** 画像修改建议，要用户确认才生效。没有时不带这一项。 */
+	profileSuggestions?: ProfileSuggestion[];
 }
 
 /** undone 是用户在这段对话里撤销过的记忆变化：对话原文还在，不告诉模型的话它会再记回来。 */
@@ -68,8 +71,10 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 				await commitFiles(options.memoriesDir, [...files], commitMessage(summary));
 			}
 			// 外部内容不能改画像：画像影响每一次回答，被人写进去危害最大。
-			await log({ session: sessionId, ...summary, profile_suggestions: external ? [] : result.profileSuggestions });
-			return summary;
+			const profileSuggestions = external ? [] : validSuggestions(result.profileSuggestions);
+			await log({ session: sessionId, ...summary, profile_suggestions: profileSuggestions });
+			// 画像建议不直接生效，交给调用方问用户。
+			return profileSuggestions.length > 0 ? { ...summary, profileSuggestions } : summary;
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			console.warn(`\n[记忆] 这段对话提炼失败，原文还在会话文件里：${reason}`);
