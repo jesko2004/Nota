@@ -82,6 +82,84 @@ test("处理消息时收到通知：只显示，不插提示符", async () => {
 	assert.deepEqual(handled, ["/new"]);
 });
 
+test("回答期间打字：不显示，“助理：”开头不混进“你：”，回答完打的字还在提示符后面", async () => {
+	let finish = () => {};
+	onMessage = () =>
+		new Promise((resolve) => {
+			finish = () => resolve();
+		});
+	start();
+	input.write("你好\n");
+	await tick();
+	await tick();
+	screen = "";
+	input.write("abc");
+	await tick();
+	assert.equal(screen, "");
+
+	const reply = channel.beginReply();
+	reply.write("回答");
+	await reply.end();
+	assert.equal(screen, "助理：回答\n");
+
+	finish();
+	await tick();
+	await tick();
+	assert.match(screen, /你：abc/);
+	input.write("d\n");
+	await tick();
+	await tick();
+	assert.deepEqual(handled, ["你好", "abcd"]);
+	finish();
+	await tick();
+});
+
+test("回答期间打完按了回车：排到下一句，轮到时补上显示", async () => {
+	let finish = () => {};
+	onMessage = () =>
+		new Promise((resolve) => {
+			finish = () => resolve();
+		});
+	start();
+	input.write("第一句\n");
+	await tick();
+	await tick();
+	input.write("第二句\n");
+	await tick();
+	assert.deepEqual(handled, ["第一句"]);
+	screen = "";
+	finish();
+	await tick();
+	await tick();
+	await tick();
+	assert.deepEqual(handled, ["第一句", "第二句"]);
+	assert.match(screen, /你：第二句/);
+	finish();
+	await tick();
+});
+
+test("回答期间要确认：问题和回答能看到，之前打了一半的字不算进回答", async () => {
+	let answer: Promise<string> | undefined;
+	onMessage = async () => {
+		input.write("abc");
+		await tick();
+		screen = "";
+		answer = channel.confirm({ question: "要发吗？" }, new AbortController().signal);
+		await tick();
+		assert.match(screen, /要发吗？ \(y\/n\)/);
+		input.write("y\n");
+		await tick();
+		assert.equal(await answer, "approved");
+	};
+	start();
+	input.write("你好\n");
+	await tick();
+	await tick();
+	await tick();
+	await tick();
+	assert.equal(await answer, "approved");
+});
+
 test("回复：第一个字来了才显示“助理：”，依据显示成浅色", async () => {
 	const reply = channel.beginReply();
 	assert.equal(screen, "");

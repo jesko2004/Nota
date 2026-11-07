@@ -1,13 +1,17 @@
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { askChannel, type Channel, type ChannelReply, createToolConfirm, type ReplyFooter } from "./channel.ts";
-import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
+import { type Citation, createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
 import { runCommand } from "./commands.ts";
 import { type CutReason, createConversation } from "./conversation.ts";
+import { findLastTurn, matchCorrection, recordCorrection } from "./correction.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
+import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
+
+const PREVIEW_LENGTH = 80;
 
 export interface SessionHooks {
 	confirm: ConfirmToolCall;
@@ -53,6 +57,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	let currentSession: AgentSession | undefined;
 	let reply: ChannelReply | undefined;
 	let citationFilter = createCitationFilter();
+	// 每一轮依据了哪些记忆、改过哪些记忆，撤回时要用。按这一轮用户消息在会话树里的位置记。
+	const turnRecords = new Map<string, { citations: Citation[]; from?: string; to?: string }>();
 	// 这一轮的用量：一轮可能调用模型好几次。
 	let turn: { usage: TokenUsage; tools: string[]; model?: string; error?: string } | undefined;
 	const now = () => options.now?.() ?? Date.now();
@@ -125,6 +131,14 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			await channel.send((await conversation.cut("manual")) ? "已开始新对话。" : "现在就是新对话。");
 			return;
 		}
+		if (text === "/back" || text.startsWith("/back ")) {
+			const note = text.slice("/back".length).trim();
+			// 用户明确发了命令，不用再问。说“错了”可能是在聊天，才需要确认。
+			const result = await retractLastAnswer(note, channel, { confirm: false });
+			if (result === "nothing") await channel.send("没有可以撤回的回答。");
+			if (note && result !== "nothing") await handleChat(note, channel);
+			return;
+		}
 		const result = await conversation.exclusive(() =>
 			runCommand(text, {
 				memoriesDir,
@@ -164,10 +178,14 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		};
 		turn = stats;
 		const startedAt = Date.now();
+		const from = await memoryHead(memoriesDir);
 		try {
 			await conversation.send(text);
 			reply = undefined;
-			await current.end(await replyFooter());
+			const footer = await replyFooter();
+			const last = currentSession && findLastTurn(currentSession);
+			if (last) turnRecords.set(last.userEntryId, { citations: footer?.citations ?? [], from, to: await memoryHead(memoriesDir) });
+			await current.end(footer);
 		} catch (error) {
 			reply = undefined;
 			stats.error = error instanceof Error ? error.message : String(error);
@@ -191,6 +209,76 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		}
 	};
 
+	/** 作废一条记忆，并让这段对话和结束时的提炼都知道它不算数了。 */
+	const voidMemory = async (id: string, reason: string) => {
+		const memory = await conversation.exclusive(() => memories.invalidate(id, { reason }));
+		undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
+		undoNotices.push(
+			`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
+		);
+		return memory;
+	};
+
+	/**
+	 * 撤回上一条回答：发出去的消息收不回，但可以把对话退回到它之前，让它不再影响后面，结束时也不会被提炼。
+	 * 没有可撤回的回答时返回 "nothing"，用户不同意时返回 "declined"。
+	 */
+	const retractLastAnswer = async (
+		note: string,
+		channel: Channel,
+		{ confirm }: { confirm: boolean },
+	): Promise<"nothing" | "declined" | "retracted"> => {
+		const session = currentSession;
+		const last = session && findLastTurn(session);
+		if (!session || !last) return "nothing";
+		const ask = (question: string, details?: string[]) => askChannel(channel, { question, details }, options.confirmTimeoutMs);
+
+		const shown = last.answer.replace(/\n*依据[:：].*$/s, "");
+		const preview = shown.length > PREVIEW_LENGTH ? `${shown.slice(0, PREVIEW_LENGTH)}……` : shown;
+		const record = turnRecords.get(last.userEntryId);
+		const changes = record?.from && record.to ? await memoryChangesBetween(memoriesDir, record.from, record.to) : [];
+		const descriptions = changes.map((change) => describeMemoryChange(change.subject));
+		const details = [preview, ...descriptions.map((description) => `这一轮的记忆变化也会撤销：${description}`)];
+		if (confirm && (await ask("要撤回上一条回答吗？撤回后它不再影响后面的对话。", details)) !== "approved") return "declined";
+
+		// 对话退回去了，这一轮改的记忆也要退回去，否则对话和记忆会对不上。
+		await conversation.exclusive(async () => {
+			for (const change of changes) await undoMemoryChange(memoriesDir, change);
+			await session.navigateTree(last.userEntryId);
+		});
+		undoneInConversation.push(...descriptions);
+		turnRecords.delete(last.userEntryId);
+
+		// 回答错了不一定是记忆错了，每条都问一下，不替用户决定。
+		const invalidated: string[] = [];
+		const active = (await memories.read()).filter((memory) => memory.status === "active");
+		for (const citation of confirm ? (record?.citations ?? []) : []) {
+			const memory = active.find((item) => item.id === citation.memoryId);
+			if (!memory) continue;
+			if ((await ask(`这条回答依据了“${memory.content}”，这条记忆也错了吗？`)) !== "approved") continue;
+			await voidMemory(memory.id, "用户说依据它的回答错了");
+			invalidated.push(memory.id);
+		}
+
+		await recordCorrection(
+			options.logsDir,
+			{ session: session.sessionId, question: last.question, answer: last.answer, note: note || undefined, invalidated },
+			now(),
+		);
+		await channel.send(`已撤回上一条回答。${descriptions.length > 0 ? `这一轮的记忆变化也撤销了：${descriptions.join("；")}` : ""}`);
+		return "retracted";
+	};
+
+	const handleText = async (text: string, channel: Channel) => {
+		const correction = matchCorrection(text);
+		if (!correction) return handleChat(text, channel);
+		const result = await retractLastAnswer(correction.note, channel, { confirm: true });
+		if (result === "nothing") return handleChat(text, channel);
+		// 用户顺带说了对的是什么，接着回答，也会被提炼记住。
+		// 没说的话就到此为止：用户刚拒绝撤回，“说错了”再交给模型，它可能自己去作废记忆。实测确实会。
+		if (correction.note) await handleChat(correction.note, channel);
+	};
+
 	/** 去掉编造的编号，把“依据”换成人能看懂的写法。 */
 	const replyFooter = async (): Promise<ReplyFooter | undefined> => {
 		const tokens = citationFilter.citations();
@@ -207,7 +295,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			try {
 				for (const alert of options.takeAlerts?.() ?? []) await channel.send(alert);
 				if (text.startsWith("/")) await handleCommand(text, channel);
-				else await handleChat(text, channel);
+				else await handleText(text, channel);
 			} catch (error) {
 				await channel.send(`出错了：${error instanceof Error ? error.message : String(error)}`);
 			}
@@ -223,11 +311,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				}
 				const answer = await askChannel(channel, { question: `要作废“${target.content}”吗？` }, options.confirmTimeoutMs);
 				if (answer !== "approved") return;
-				const memory = await conversation.exclusive(() => memories.invalidate(id, { reason: "用户点了作废" }));
-				undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
-				undoNotices.push(
-					`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
-				);
+				const memory = await voidMemory(id, "用户点了作废");
 				await channel.send(`已作废：${memory.content}`);
 			} catch (error) {
 				await channel.send(`作废失败：${error instanceof Error ? error.message : String(error)}`);

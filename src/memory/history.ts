@@ -35,6 +35,35 @@ export async function findLastMemoryChange(dir: string): Promise<MemoryChangeCom
 	return undefined;
 }
 
+/** 记忆仓库现在的提交，用来标记一轮对话的起点。仓库还没有提交时返回 undefined。 */
+export async function memoryHead(dir: string): Promise<string | undefined> {
+	const { stdout } = await git(dir, "rev-parse", "HEAD").catch(() => ({ stdout: "" }));
+	return stdout.trim() || undefined;
+}
+
+/**
+ * 两个提交之间助理改过的记忆，最新的在前。已经撤销过的不算。
+ * 整段对话的提炼不算：每日切分可能正好发生在一轮开始时，它属于上一段对话。
+ */
+export async function memoryChangesBetween(dir: string, from: string, to: string): Promise<MemoryChangeCommit[]> {
+	const { stdout } = await git(dir, "log", "--format=%H%x00%s%x00%b%x01", `${from}..HEAD`, "--", ".");
+	const { stdout: inRange } = await git(dir, "log", "--format=%H", `${from}..${to}`, "--", ".");
+	const wanted = new Set(inRange.split("\n").filter(Boolean));
+	const reverted = new Set<string>();
+	const changes: MemoryChangeCommit[] = [];
+	for (const record of stdout.split("\x01")) {
+		const [sha, subject, body] = record.trim().split("\0");
+		if (!sha || !subject) continue;
+		if (subject.startsWith("Revert ")) {
+			const match = body?.match(/This reverts commit ([0-9a-f]{40})/);
+			if (match) reverted.add(match[1]);
+		} else if (subject.startsWith("memory:") && !subject.startsWith("memory: 对话提炼") && wanted.has(sha) && !reverted.has(sha)) {
+			changes.push({ sha, subject });
+		}
+	}
+	return changes;
+}
+
 /** 撤销一次记忆变化。撤销不了时文件保持原样，并抛错说明原因。 */
 export async function undoMemoryChange(dir: string, change: MemoryChangeCommit): Promise<void> {
 	try {
