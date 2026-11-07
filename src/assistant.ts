@@ -12,6 +12,7 @@ import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
 const PREVIEW_LENGTH = 80;
+const QUESTION_PREVIEW_LENGTH = 30;
 
 export interface SessionHooks {
 	confirm: ConfirmToolCall;
@@ -272,7 +273,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			{ session: session.sessionId, question: last.question, answer: last.answer, note: note || undefined, invalidated },
 			now(),
 		);
-		await channel.send(`已撤回上一条回答。${descriptions.length > 0 ? `这一轮的记忆变化也撤销了：${descriptions.join("；")}` : ""}`);
+		const question =
+			last.question.length > QUESTION_PREVIEW_LENGTH ? `${last.question.slice(0, QUESTION_PREVIEW_LENGTH)}……` : last.question;
+		const memoryNote = descriptions.length > 0 ? `这一轮的记忆变化也撤销了：${descriptions.join("；")}` : "";
+		await channel.send(`已撤回上一条回答（你问的是“${question}”）。${memoryNote}`);
 		return "retracted";
 	};
 

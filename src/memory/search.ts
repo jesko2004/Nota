@@ -26,7 +26,15 @@ export function formatMemory(memory: Memory): string {
 	return `${line} 已作废，${replaced}原因：${memory.reason ?? "未说明"}`;
 }
 
-function searchTerms(query: string): Set<string> {
+/** 一段文字匹配到几个词。 */
+export function scoreText(text: string, terms: Set<string>): number {
+	const lower = text.toLowerCase();
+	let score = 0;
+	for (const term of terms) if (lower.includes(term)) score++;
+	return score;
+}
+
+export function searchTerms(query: string): Set<string> {
 	const terms = new Set<string>();
 	const chunks = query.toLowerCase().match(/\p{Script=Han}+|[^\p{Script=Han}\s\p{P}\p{S}]+/gu) ?? [];
 	for (const chunk of chunks) {
@@ -40,8 +48,5 @@ function searchTerms(query: string): Set<string> {
 }
 
 function scoreMemory(memory: Memory, terms: Set<string>): number {
-	const content = memory.content.toLowerCase();
-	let score = 0;
-	for (const term of terms) if (content.includes(term)) score++;
-	return score;
+	return scoreText(memory.content, terms);
 }

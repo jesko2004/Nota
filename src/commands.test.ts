@@ -54,6 +54,19 @@ beforeEach(async () => {
 	};
 });
 
+test("/help 分层：三个特色指令在最上面，合并掉的 /history 不再列出", async () => {
+	const help = await runCommand("/help", context);
+	assert.match(help, /^特色指令\n\/memory .*\n\/back .*\n\/undo /);
+	assert.doesNotMatch(help, /\/history/);
+	assert.match(await runCommand("/nope", context), /^不认识 \/nope。\n\n特色指令/);
+});
+
+test("撤销后，修改记录里能看到撤销了哪一条", async () => {
+	await add("喜欢喝茶");
+	await runCommand("/undo", context);
+	assert.match(await runCommand("/memory 喝茶", context), /撤销了：新增 m001 「喜欢喝茶」/);
+});
+
 test("/cost 和 /status 显示对应内容，/help 里都有", async () => {
 	assert.equal(await runCommand("/cost", context), "今天花了很少");
 	assert.equal(await runCommand("/status", context), "一切正常");
@@ -72,13 +85,18 @@ test("/memory 列出生效的记忆，已作废的不算；带关键词时只列
 	await add("爱吃辣");
 	await memories.invalidate("m003", { reason: "x" });
 
-	const all = await runCommand("/memory", context);
-	assert.match(all, /\[m002\] 住在上海/);
-	assert.match(all, /\[m001\] 喜欢喝茶/);
-	assert.doesNotMatch(all, /爱吃辣/);
+	assert.equal(
+		await runCommand("/memory", context),
+		"偏好（1）\n- [m001] 喜欢喝茶（11 月 2 日）\n\n事实（1）\n- [m002] 住在上海（11 月 2 日）",
+	);
 
-	assert.equal(await runCommand("/memory 喝茶", context), "[m001] 喜欢喝茶（preference，2026-11-02）");
+	const tea = await runCommand("/memory 喝茶", context);
+	assert.match(tea, /^相关记忆\n- \[m001\] 喜欢喝茶（11 月 2 日）\n\n修改记录\n\d{4}-\d{2}-\d{2} 新增 m001 「喜欢喝茶」$/);
 	assert.equal(await runCommand("/memory 跑步", context), "没有和“跑步”相关的记忆。");
+
+	const spicy = await runCommand("/memory 爱吃辣", context);
+	assert.match(spicy, /^现在没有生效的相关记忆。\n\n修改记录\n/);
+	assert.match(spicy, /作废 m003 「爱吃辣」/);
 });
 
 test("/history 最新的在前，只看记忆的改动；带关键词时查内容变化", async () => {
@@ -91,8 +109,8 @@ test("/history 最新的在前，只看记忆的改动；带关键词时查内�
 
 	const lines = (await runCommand("/history", context)).split("\n");
 	assert.equal(lines.length, 2);
-	assert.match(lines[0], /^[0-9a-f]+ \d{4}-\d{2}-\d{2} memory: 新增 m002 「住在上海」/);
-	assert.match(lines[1], /memory: 新增 m001 「喜欢喝茶」/);
+	assert.match(lines[0], /^\d{4}-\d{2}-\d{2} 新增 m002 「住在上海」$/);
+	assert.match(lines[1], /新增 m001 「喜欢喝茶」/);
 
 	const filtered = await runCommand("/history 喝茶", context);
 	assert.match(filtered, /m001/);

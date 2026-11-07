@@ -10,9 +10,14 @@ const UNDO_SEARCH_LIMIT = 500;
 
 /** 记忆的修改历史，最新的在前。带关键词时只看改动里出现过这个词的提交。 */
 export async function memoryHistory(dir: string, keyword?: string): Promise<string[]> {
-	const filter = keyword ? [`-S${keyword}`] : [];
-	const { stdout } = await git(dir, "log", `-n${HISTORY_LIMIT}`, "--date=short", "--format=%h %ad %s", ...filter, "--", ".");
-	return stdout.split("\n").filter(Boolean);
+	const log = async (...filter: string[]) => {
+		const { stdout } = await git(dir, "log", `-n${HISTORY_LIMIT}`, "--date=short", "--format=%ct %h %ad %s", ...filter, "--", ".");
+		return stdout.split("\n").filter(Boolean);
+	};
+	// -S 只找到内容增减的提交；作废只改状态，原文没变，要靠提交信息里的原文找到它。
+	const lines = keyword ? [...(await log(`-S${keyword}`)), ...(await log(`--grep=${keyword}`, "--fixed-strings"))] : await log();
+	const unique = [...new Set(lines)].sort((a, b) => Number(b.split(" ")[0]) - Number(a.split(" ")[0]));
+	return unique.slice(0, HISTORY_LIMIT).map((line) => line.slice(line.indexOf(" ") + 1));
 }
 
 /**

@@ -12,7 +12,8 @@ export interface CitationFilter {
 
 const CITATION_LINE = /^[\s*_]*依据\s*[:：](.*)$/;
 const MAYBE_CITATION = /^[\s*_]*(依(据(\s*([:：].*)?)?)?)?$/;
-const CITATION_TOKEN = /^(m\d+|p\.[\w.]+)$/;
+// m001 是记忆，p.xxx 是画像，c20261107 是那天的旧对话。
+const CITATION_TOKEN = /^(m\d+|p\.[\w.]+|c\d{8})$/;
 
 /** 模型边生成边显示，但“依据”行要换成好看的写法，所以看起来可能是它的那一行先不显示。 */
 export function createCitationFilter(): CitationFilter {
@@ -82,7 +83,7 @@ export function shownMemoryIds(messages: AgentMessage[]): Set<string> {
 		if (message.role === "toolResult") {
 			for (const block of message.content) {
 				if (block.type !== "text") continue;
-				for (const match of block.text.matchAll(/\[(m\d+)\]/g)) ids.add(match[1]);
+				for (const match of block.text.matchAll(/\[(m\d+|c\d{8})\]/g)) ids.add(match[1]);
 			}
 		}
 	}
@@ -101,6 +102,12 @@ export function resolveCitations(tokens: string[], memories: Memory[], shown: Se
 	for (const token of new Set(tokens)) {
 		if (token.startsWith("p.")) {
 			citations.push({ label: `画像 ${token.slice(2)}` });
+			continue;
+		}
+		// 旧对话只能引用这次真的翻到过的那天，和记忆编号一样防编造。
+		const day = token.match(/^c\d{4}(\d{2})(\d{2})$/);
+		if (day) {
+			if (shown.has(token)) citations.push({ label: `${Number(day[1])} 月 ${Number(day[2])} 日的对话` });
 			continue;
 		}
 		const memory = memories.find((item) => item.id === token);

@@ -250,7 +250,7 @@ test("说错了：撤回后对话退回去，错话不再影响后面，也不�
 	assert.deepEqual(app.asked[0].details, ["来份香菜配茶。"]);
 	assert.match(app.asked[1].question, /“喜欢喝茶”，这条记忆也错了吗/);
 	assert.match(app.asked[2].question, /“讨厌香菜”，这条记忆也错了吗/);
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。");
+	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 	assert.deepEqual(
 		(await memories.read()).map((memory) => memory.status),
 		["invalidated", "active"],
@@ -308,11 +308,11 @@ test("撤回时这一轮记下的记忆一起撤销，并先告诉用户；连�
 	await say("记住喜欢喝茶", toolCall("remember", { content: "喜欢喝茶", type: "preference" }), text("记住了"));
 	await say("错了");
 	assert.match(app.asked[0].details?.at(-1) ?? "", /这一轮的记忆变化也会撤销：新增 m001 「喜欢喝茶」/);
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。这一轮的记忆变化也撤销了：新增 m001 「喜欢喝茶」");
+	assert.equal(app.sent.at(-1), "已撤回上一条回答（你问的是“记住喜欢喝茶”）。这一轮的记忆变化也撤销了：新增 m001 「喜欢喝茶」");
 	assert.deepEqual(await memories.read(), []);
 	await say("错了");
 	assert.deepEqual(messageTexts(), []);
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。");
+	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 });
 
 test("记下、再作废，然后撤回作废那一轮：对话和记忆都回到作废之前，不会对不上", async () => {
@@ -331,7 +331,7 @@ test("/back 和说“错了”效果一样，不用经过模型；带更正内�
 	await start();
 	await say("我住哪", text("你住北京"));
 	await assistant.handleMessage("/back", app);
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。");
+	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 	assert.deepEqual(messageTexts(), []);
 
 	await say("我住哪", text("你住北京"));
@@ -395,7 +395,7 @@ test("用户事后自己改的记忆不算这一轮的，撤回时不动", async
 	await assistant.forgetMemory("m001", app);
 	await say("错了");
 	assert.equal((await memories.read())[0].status, "invalidated");
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。");
+	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 });
 
 test("这一轮的记忆变化用户已经 /undo 过了，撤回时不再撤一次", async () => {
@@ -403,7 +403,7 @@ test("这一轮的记忆变化用户已经 /undo 过了，撤回时不再撤一�
 	await say("记住喜欢喝茶", toolCall("remember", { content: "喜欢喝茶", type: "preference" }), text("记住了"));
 	await assistant.handleMessage("/undo", app);
 	await say("错了");
-	assert.equal(app.sent.at(-1), "已撤回上一条回答。");
+	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 	assert.deepEqual(await memories.read(), []);
 });
 
@@ -469,7 +469,7 @@ test("命令不发给模型，结果用整条消息发回", async () => {
 	await start();
 	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
 	await assistant.handleMessage("/memory", app);
-	assert.deepEqual(app.sent, ["[m001] 喜欢喝茶（preference，2026-11-02）"]);
+	assert.deepEqual(app.sent, ["偏好（1）\n- [m001] 喜欢喝茶（11 月 2 日）"]);
 	assert.equal(harnesses[0].faux.state.callCount, 0);
 });
 

@@ -62,7 +62,7 @@ afterEach(async () => {
 test("内置插件：工具、渠道和后台服务都登记上了，功能和以前一样", async () => {
 	const registry = createPluginRegistry(BUILTIN_PLUGINS, context);
 	const tiers = Object.fromEntries(registry.tools.map((tool) => [tool.definition.name, tool.tier]));
-	assert.deepEqual(tiers, { remember: "L1", recall: "L0", forget: "L1", web_search: "L0", read_page: "L0" });
+	assert.deepEqual(tiers, { remember: "L1", recall: "L0", forget: "L1", search_conversations: "L0", web_search: "L0", read_page: "L0" });
 	assert.equal(registry.tools.find((tool) => tool.definition.name === "read_page")?.external, true);
 	assert.equal(registry.channel("web").id, "web");
 	assert.equal(registry.channel("terminal").id, "terminal");

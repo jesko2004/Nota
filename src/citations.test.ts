@@ -106,3 +106,20 @@ test("见过的编号来自每句话带上的记忆和工具结果", () => {
 	] as AgentMessage[];
 	assert.deepEqual([...shownMemoryIds(messages)].sort(), ["m001", "m002", "m003"]);
 });
+
+test("旧对话也能当依据：只认这次真翻到过的那天，编造的日期去掉", () => {
+	assert.deepEqual(run("叫橘子。\n依据：c20261107, m001").citations, ["c20261107", "m001"]);
+	const shown = shownMemoryIds([
+		{
+			role: "toolResult",
+			toolCallId: "1",
+			toolName: "search_conversations",
+			content: [{ type: "text", text: "[c20261107] 2026-11-07\n用户：起名字\n助理：橘子" }],
+			isError: false,
+			timestamp: 1,
+		},
+	] as AgentMessage[]);
+	assert.deepEqual([...shown], ["c20261107"]);
+	assert.deepEqual(resolveCitations(["c20261107", "c20250101"], [], shown), [{ label: "11 月 7 日的对话" }]);
+	assert.equal(formatCitations(resolveCitations(["c20261107"], [], shown)), "依据：11 月 7 日的对话");
+});
