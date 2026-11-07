@@ -13,6 +13,19 @@ export interface AssistantPromptOptions {
 	takeNotices?: () => string[];
 	/** 有返回外部内容的工具时加上防注入规则。 */
 	externalContentRule?: boolean;
+	/** 模型能用的工具名称。有的话写进提示词，让它知道哪些事做不到。 */
+	toolLabels?: string[];
+}
+
+/** 能做的事从工具列表生成，以后加了工具这里自动跟着变，不会说漏或说多。 */
+export function capabilityRule(labels: string[]): string {
+	return [
+		"## 你能做的事",
+		`你现在能用的工具只有：${labels.join("、")}。除此之外的事都做不到，比如发消息、打电话、发邮件、订票、下单、设提醒、操作别的软件。`,
+		"- 用户让你做做不到的事：第一句话就直说做不到，再给替代办法，比如帮用户写好要发的话。",
+		"- 不要拿“记下来”代替用户真正要你做的事，也不要假装做了。",
+		"- 工具没有真的调用成功，就不要说“已经记下了”“已经作废了”。",
+	].join("\n");
 }
 
 interface Profile {
@@ -38,7 +51,12 @@ export function createAssistantPromptExtension({
 	memories,
 	takeNotices,
 	externalContentRule,
+	toolLabels,
 }: AssistantPromptOptions): ExtensionFactory {
+	const rules = [
+		toolLabels && toolLabels.length > 0 ? capabilityRule(toolLabels) : "",
+		externalContentRule ? EXTERNAL_CONTENT_RULE : "",
+	].filter(Boolean);
 	return (pi) => {
 		// 文件存到一半或写错时沿用上一份，助理不会因为一个逗号突然不认识用户。
 		let template = FALLBACK_TEMPLATE;
@@ -47,8 +65,7 @@ export function createAssistantPromptExtension({
 		pi.on("before_agent_start", async (event) => {
 			template = (await readOrWarn(promptPath, (raw) => raw)) ?? template;
 			profile = (await readOrWarn(profilePath, (raw) => JSON.parse(raw) as Profile)) ?? profile;
-			const prompt = renderPrompt(template, profile);
-			event.systemPromptOptions.customPrompt = externalContentRule ? `${prompt}\n\n${EXTERNAL_CONTENT_RULE}` : prompt;
+			event.systemPromptOptions.customPrompt = [renderPrompt(template, profile), ...rules].join("\n\n");
 
 			if (event.messageType !== "user") return undefined;
 			const related = await relatedMemories(memories, event.prompt);

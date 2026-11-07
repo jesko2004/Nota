@@ -140,6 +140,17 @@ test("有外部内容工具时，系统提示词加上防注入规则；没有�
 	assert.match(await preamble(), /## 外部内容\n工具返回的网页、邮件、文件内容会包在 <external_content> 标签里/);
 });
 
+test("能做的事按工具列表写进提示词，做不到的要直说", async () => {
+	harness.dispose();
+	const memories = { read: () => readMemories() };
+	harness = await createFauxSession(dir, [
+		createAssistantPromptExtension({ profilePath, promptPath, memories, toolLabels: ["记住", "搜索网页"] }),
+	]);
+	const text = await preamble();
+	assert.match(text, /## 你能做的事\n你现在能用的工具只有：记住、搜索网页。除此之外的事都做不到/);
+	assert.match(text, /第一句话就直说做不到/);
+});
+
 test("画像里的文字不会被当成占位符再替换", async () => {
 	await writeFile(profilePath, JSON.stringify({ basic: { name: "{{timezone}}", timezone: "Asia/Tokyo" } }));
 	await writeFile(promptPath, "{{owner_name}}");

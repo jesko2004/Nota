@@ -222,6 +222,23 @@ const messageTexts = () =>
 			).trim(),
 		);
 
+test("说记下了却没调用工具：回答之后提醒用户其实没记上", async () => {
+	await start();
+	await say("记住我喜欢绿茶", text("好的，记下了。"));
+	assert.equal(app.sent.at(-1), "（提醒：上面说已经记下了，但这一轮其实没有写进记忆。要记的话，请再说一次“记住……”。）");
+	assert.deepEqual(await memories.read(), []);
+});
+
+test("真的记了就不提醒；被拒绝的写入也算没记上", async () => {
+	await start();
+	await say("记住我喜欢绿茶", toolCall("remember", { content: "喜欢绿茶", type: "preference" }), text("记下了。"));
+	assert.equal(app.sent.at(-1), "记下了。");
+
+	app.answer = "rejected";
+	await say("发邮件", toolCall("send_email", { to: "老王" }), text("邮件发不了，不过记住了。"));
+	assert.match(app.sent.at(-1) ?? "", /其实没有写进记忆/);
+});
+
 test("用户拒绝写入的内容，对话结束整理记忆时也不会再写进去", async () => {
 	await start();
 	app.answer = "rejected";

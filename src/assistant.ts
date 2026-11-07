@@ -5,6 +5,7 @@ import { runCommand } from "./commands.ts";
 import { type CutReason, createConversation } from "./conversation.ts";
 import { findLastTurn, matchCorrection, recordCorrection } from "./correction.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
+import { unbackedClaims } from "./honesty.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
@@ -61,7 +62,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	// 每一轮依据了哪些记忆、改过哪些记忆，撤回时要用。按这一轮用户消息在会话树里的位置记。
 	const turnRecords = new Map<string, { citations: Citation[]; from?: string; to?: string }>();
 	// 这一轮的用量：一轮可能调用模型好几次。
-	let turn: { usage: TokenUsage; tools: string[]; model?: string; error?: string } | undefined;
+	// 这一轮说了什么、哪些工具真的成功了，用来核对“说记下了却没记”。
+	let turn: { usage: TokenUsage; tools: string[]; succeeded: string[]; text: string; model?: string; error?: string } | undefined;
 	const now = () => options.now?.() ?? Date.now();
 	const budget = options.dailyBudgetUsd ?? 0;
 
@@ -93,8 +95,11 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		session.subscribe((event) => {
 			if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
 				reply?.write(citationFilter.feed(event.assistantMessageEvent.delta));
+				if (turn) turn.text += event.assistantMessageEvent.delta;
 			}
 			if (event.type === "tool_execution_start") turn?.tools.push(event.toolName);
+			// 被拦下、被拒绝和出错的调用都是 isError，不算成功。
+			if (event.type === "tool_execution_end" && !event.isError) turn?.succeeded.push(event.toolName);
 			if (event.type === "message_end" && event.message.role === "assistant") {
 				reply?.write(citationFilter.flush());
 				if (turn) {
@@ -181,6 +186,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		const stats = {
 			usage: emptyUsage(),
 			tools: [] as string[],
+			succeeded: [] as string[],
+			text: "",
 			model: undefined as string | undefined,
 			error: undefined as string | undefined,
 		};
@@ -194,6 +201,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			const last = currentSession && findLastTurn(currentSession);
 			if (last) turnRecords.set(last.userEntryId, { citations: footer?.citations ?? [], from, to: await memoryHead(memoriesDir) });
 			await current.end(footer);
+			for (const warning of unbackedClaims(stats.text, stats.succeeded)) await channel.send(warning);
 		} catch (error) {
 			reply = undefined;
 			stats.error = error instanceof Error ? error.message : String(error);
