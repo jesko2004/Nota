@@ -9,6 +9,10 @@ export interface AppConfig {
 	backupRemote?: string;
 	heartbeatUrl?: string;
 	dailyBudgetUsd: number;
+	/** 模型的 key，DeepSeek 搜索也用它。不能打印出来。 */
+	deepseekApiKey?: string;
+	/** 搜索服务的顺序，前一家搜不到就换下一家。 */
+	searchProviders: string[];
 	web: {
 		host: string;
 		port: number;
@@ -83,6 +87,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 		backupRemote,
 		heartbeatUrl,
 		dailyBudgetUsd,
+		deepseekApiKey: read("DEEPSEEK_API_KEY"),
+		searchProviders: (read("PA_SEARCH_PROVIDERS") ?? "deepseek")
+			.split(",")
+			.map((item) => item.trim().toLowerCase())
+			.filter(Boolean),
 		web: {
 			host,
 			port: integer("PA_WEB_PORT", 8765, 0, 65535),

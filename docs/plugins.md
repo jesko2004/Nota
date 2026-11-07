@@ -34,6 +34,12 @@ export const weatherPlugin: Plugin = {
 
 返回网页、邮件、文件这类别人写的内容时，加上 `external: true`。这样内容会被包上标记，告诉模型这不是用户的指令；读过之后，这段对话里的 L1 写操作也要用户确认；对话结束时提炼出的记忆会标明来源，也不采纳画像建议。
 
+## 搜索服务
+
+搜索工具背后可以接多家服务，按 `.env` 里 `PA_SEARCH_PROVIDERS` 的顺序尝试：前一家出错或搜不到，就换下一家。默认只有 `deepseek`，用的是模型同一个 key。
+
+新增一家：在 `src/search/` 里写一个文件，实现 `SearchProvider`（`search` 返回标题、链接、摘要），再加进 `src/search/providers.ts` 的 `SEARCH_PROVIDERS`。每家都要用真实的 key 实测过再加。
+
 ## 后台服务
 
 ```ts

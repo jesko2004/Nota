@@ -11,7 +11,7 @@ export interface TokenUsage {
 }
 
 export interface UsageEntry extends TokenUsage {
-	kind: "chat" | "extract";
+	kind: "chat" | "extract" | "search";
 	session?: string;
 	model?: string;
 	durationMs: number;
@@ -22,6 +22,7 @@ export interface UsageEntry extends TokenUsage {
 export interface UsageSummary extends TokenUsage {
 	chats: number;
 	extractions: number;
+	searches: number;
 	failed: number;
 }
 
@@ -60,7 +61,7 @@ export async function recordUsage(logsDir: string, entry: UsageEntry, now = Date
 
 /** 汇总某一天的用量。now 落在哪天就算哪天。 */
 export async function readDailyUsage(logsDir: string, now = Date.now()): Promise<UsageSummary> {
-	const summary: UsageSummary = { ...emptyUsage(), chats: 0, extractions: 0, failed: 0 };
+	const summary: UsageSummary = { ...emptyUsage(), chats: 0, extractions: 0, searches: 0, failed: 0 };
 	const content = await readFile(usageFile(logsDir, now), "utf8").catch(() => "");
 	for (const line of content.split("\n")) {
 		const entry = parseEntry(line);
@@ -70,6 +71,7 @@ export async function readDailyUsage(logsDir: string, now = Date.now()): Promise
 		summary.cacheRead += entry.cacheRead;
 		summary.cost += entry.cost;
 		if (entry.kind === "chat") summary.chats++;
+		else if (entry.kind === "search") summary.searches++;
 		else summary.extractions++;
 		if (entry.error) summary.failed++;
 	}
@@ -86,7 +88,7 @@ export async function usageReport(logsDir: string, budget: number, now = Date.no
 		recent += (await readDailyUsage(logsDir, day.getTime())).cost;
 	}
 	const lines = [
-		`今天：对话 ${today.chats} 次，整理记忆 ${today.extractions} 次，失败 ${today.failed} 次`,
+		`今天：对话 ${today.chats} 次，整理记忆 ${today.extractions} 次，搜索 ${today.searches} 次，失败 ${today.failed} 次`,
 		`用量：输入 ${today.input}，输出 ${today.output}，缓存命中 ${today.cacheRead}`,
 		`花费：约 ${formatUsd(today.cost)}${budget > 0 ? `，每日预算 ${formatUsd(budget)}` : ""}`,
 		`最近 ${REPORT_DAYS} 天：约 ${formatUsd(recent)}`,

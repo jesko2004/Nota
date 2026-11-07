@@ -68,8 +68,15 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	let undoneInConversation: string[] = [];
 	let undoNotices: string[] = [];
 
+	const askToolCall = createToolConfirm(() => activeChannel, options.confirmTimeoutMs);
 	const hooks: SessionHooks = {
-		confirm: createToolConfirm(() => activeChannel, options.confirmTimeoutMs),
+		// 用户拒绝写入的内容，对话结束整理记忆时也不能再写进去，否则拒绝等于没拒绝。
+		confirm: async (call) => {
+			const answer = await askToolCall(call);
+			const content = (call.args as { content?: unknown } | undefined)?.content;
+			if (answer !== "approved" && typeof content === "string") undoneInConversation.push(`用户拒绝了 ${call.name} 「${content}」`);
+			return answer;
+		},
 		takeNotices: () => {
 			const notices = undoNotices;
 			undoNotices = [];

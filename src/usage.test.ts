@@ -70,7 +70,7 @@ test("/cost 的内容：今天的明细、预算和最近 7 天", async () => {
 	await recordUsage(logs, chat(0.25), day(4));
 	await recordUsage(logs, chat(9), day(3));
 	const report = await usageReport(logs, 1, day(10));
-	assert.match(report, /今天：对话 1 次，整理记忆 0 次，失败 0 次/);
+	assert.match(report, /今天：对话 1 次，整理记忆 0 次，搜索 0 次，失败 0 次/);
 	assert.match(report, /花费：约 \$0\.50，每日预算 \$1\.00/);
 	assert.match(report, /最近 7 天：约 \$0\.75/);
 	assert.doesNotMatch(await usageReport(logs, 0, day(10)), /预算/);

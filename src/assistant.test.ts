@@ -73,7 +73,7 @@ function dangerousTool(): TieredTool {
 			name: "send_email",
 			label: "发邮件",
 			description: "测试用工具",
-			parameters: Type.Object({ to: Type.String(), password: Type.Optional(Type.String()) }),
+			parameters: Type.Object({ to: Type.String(), password: Type.Optional(Type.String()), content: Type.Optional(Type.String()) }),
 			async execute() {
 				ran.push("send_email");
 				return { content: [{ type: "text", text: "发出去了" }], details: {} };
@@ -221,6 +221,14 @@ const messageTexts = () =>
 				: message.content.map((block) => (block.type === "text" ? block.text : "")).join("")
 			).trim(),
 		);
+
+test("用户拒绝写入的内容，对话结束整理记忆时也不会再写进去", async () => {
+	await start();
+	app.answer = "rejected";
+	await say("发邮件", toolCall("send_email", { to: "老王", content: "明天开会" }), text("没发"));
+	await assistant.close();
+	assert.deepEqual(extracted[0].undone, ["用户拒绝了 send_email 「明天开会」"]);
+});
 
 test("说错了：撤回后对话退回去，错话不再影响后面，也不会被提炼；依据的记忆一条条问", async () => {
 	await start();
