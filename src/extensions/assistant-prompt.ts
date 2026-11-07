@@ -3,6 +3,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { MemoryRepository } from "../memory/repository.ts";
 import { formatMemory, searchMemories, topMemories } from "../memory/search.ts";
 import type { Memory } from "../memory/store.ts";
+import { EXTERNAL_CONTENT_RULE } from "../security/external.ts";
 
 export interface AssistantPromptOptions {
 	profilePath: string;
@@ -10,6 +11,8 @@ export interface AssistantPromptOptions {
 	memories: Pick<MemoryRepository, "read">;
 	/** 取走要告诉模型的事，只说一次。比如用户刚撤销了一条记忆。 */
 	takeNotices?: () => string[];
+	/** 有返回外部内容的工具时加上防注入规则。 */
+	externalContentRule?: boolean;
 }
 
 interface Profile {
@@ -34,6 +37,7 @@ export function createAssistantPromptExtension({
 	promptPath,
 	memories,
 	takeNotices,
+	externalContentRule,
 }: AssistantPromptOptions): ExtensionFactory {
 	return (pi) => {
 		// 文件存到一半或写错时沿用上一份，助理不会因为一个逗号突然不认识用户。
@@ -43,7 +47,8 @@ export function createAssistantPromptExtension({
 		pi.on("before_agent_start", async (event) => {
 			template = (await readOrWarn(promptPath, (raw) => raw)) ?? template;
 			profile = (await readOrWarn(profilePath, (raw) => JSON.parse(raw) as Profile)) ?? profile;
-			event.systemPromptOptions.customPrompt = renderPrompt(template, profile);
+			const prompt = renderPrompt(template, profile);
+			event.systemPromptOptions.customPrompt = externalContentRule ? `${prompt}\n\n${EXTERNAL_CONTENT_RULE}` : prompt;
 
 			if (event.messageType !== "user") return undefined;
 			const related = await relatedMemories(memories, event.prompt);

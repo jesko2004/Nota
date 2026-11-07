@@ -64,6 +64,7 @@ export async function startAssistant(): Promise<{ assistant: Assistant; modelNam
 			promptPath: EXTRACT_PROMPT_PATH,
 			logsDir: LOGS_DIR,
 			ownerName: () => readOwnerName(PROFILE_PATH),
+			externalTools: registry.tools.filter((tool) => tool.external).map((tool) => tool.definition.name),
 			complete: createOneShotCompletion({
 				model,
 				modelRuntime,

@@ -6,6 +6,8 @@ export type ToolTier = (typeof TOOL_TIERS)[number];
 
 export interface TieredTool {
 	tier: ToolTier;
+	/** 返回的是别人写的内容，比如网页、邮件。会打上标记，读过之后写操作要用户确认。 */
+	external?: boolean;
 	definition: ReturnType<typeof defineTool>;
 }
 
@@ -15,6 +17,8 @@ export interface ToolCallRequest {
 	name: string;
 	args: unknown;
 	tier: ToolTier | undefined;
+	/** 这段对话读过外部内容，模型可能被里面的指令影响了。 */
+	tainted?: boolean;
 }
 
 export type ConfirmationResult = "approved" | "rejected" | "timeout";
@@ -30,8 +34,10 @@ export interface ToolCallVerdict {
 export async function decideToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall): Promise<ToolCallVerdict> {
 	switch (call.tier) {
 		case "L0":
-		case "L1":
 			return { decision: "自动放行" };
+		case "L1":
+			// 平时能撤回的写操作自动放行；读过外部内容后，可能是里面的指令在让它写，要用户看一眼。
+			return call.tainted ? confirmToolCall(call, confirm) : { decision: "自动放行" };
 		case "L2":
 			return confirmToolCall(call, confirm);
 		case "L3":
@@ -43,7 +49,10 @@ export async function decideToolCall(call: ToolCallRequest, confirm?: ConfirmToo
 
 async function confirmToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall): Promise<ToolCallVerdict> {
 	if (!confirm) {
-		return { decision: "规则拦截", blockReason: `工具 ${call.name} 需要用户确认（L2），但现在还没有确认渠道，没有执行。` };
+		return {
+			decision: "规则拦截",
+			blockReason: `工具 ${call.name} 需要用户确认（${call.tainted ? "读过外部内容" : call.tier}），但现在还没有确认渠道，没有执行。`,
+		};
 	}
 	try {
 		const result = await confirm(call);

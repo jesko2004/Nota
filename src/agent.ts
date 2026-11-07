@@ -48,6 +48,7 @@ export async function createAssistantSession(options: AssistantSessionOptions) {
 				promptPath: options.promptPath,
 				memories: options.memories,
 				takeNotices: options.takeNotices,
+				externalContentRule: tools.some((tool) => tool.external),
 			}),
 			createToolSecurityExtension({ tools, logsDir: options.logsDir, confirm: options.confirm }),
 			...(options.extraExtensions ?? []),

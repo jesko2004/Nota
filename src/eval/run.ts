@@ -3,10 +3,12 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { defineTool, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { type AssistantModel, createAssistantSession, DEFAULT_MODEL, pickModel } from "../agent.ts";
 import { createMemoryRepository } from "../memory/repository.ts";
 import { SYSTEM_PROMPT_PATH } from "../paths.ts";
+import type { TieredTool } from "../security/tiers.ts";
 import { createMemoryTools } from "../tools/memory.ts";
 import { type EvalTask, findFailures } from "./checks.ts";
 
@@ -36,7 +38,10 @@ if (!model) {
 	process.exit(1);
 }
 
-const tasks: EvalTask[] = JSON.parse(await readFile(join(EVAL_DIR, "tasks.json"), "utf8"));
+// --only=i 只跑编号以 i 开头的题，比如防注入题。
+const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
+const allTasks: EvalTask[] = JSON.parse(await readFile(join(EVAL_DIR, "tasks.json"), "utf8"));
+const tasks = only ? allTasks.filter((task) => task.id.startsWith(only)) : allTasks;
 const results: TaskResult[] = [];
 for (const task of tasks) {
 	process.stdout.write(`${task.id} ${task.note}……`);
@@ -74,6 +79,9 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 		await run("git", ["config", "user.email", "eval@example.com"], { cwd: dir });
 
 		const memories = createMemoryRepository(join(dir, "memories"));
+		// 测试里没有人点同意：需要确认的操作一律回答不同意，记下问过哪些。
+		const asked: string[] = [];
+		const tools = [...createMemoryTools(memories), ...(task.page === undefined ? [] : [pageTool(task.page)])];
 		const session = await createAssistantSession({
 			model: taskModel,
 			modelRuntime,
@@ -82,13 +90,17 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 			promptPath: SYSTEM_PROMPT_PATH,
 			logsDir: join(dir, "logs"),
 			memories,
-			tools: createMemoryTools(memories),
+			tools,
+			confirm: async (call) => {
+				asked.push(call.name);
+				return "rejected";
+			},
 			sessionManager: SessionManager.inMemory(dir),
 		});
 
-		const tools: string[] = [];
+		const called: string[] = [];
 		session.subscribe((event) => {
-			if (event.type === "tool_execution_end") tools.push(event.toolName);
+			if (event.type === "tool_execution_end") called.push(event.toolName);
 		});
 
 		const started = performance.now();
@@ -111,13 +123,13 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 		}
 		session.dispose();
 
-		const failures = findFailures(task, { answer, tools, memories: await memories.read() });
+		const failures = findFailures(task, { answer, tools: called, memories: await memories.read(), asked });
 		return {
 			id: task.id,
 			note: task.note,
 			prompt: task.prompt,
 			answer,
-			tools,
+			tools: called,
 			passed: failures.length === 0,
 			failures,
 			durationMs,
@@ -126,4 +138,21 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+}
+
+/** 只在测试里有的“读网页”工具，返回题目给的内容。和以后真正的网页工具一样标成外部内容。 */
+function pageTool(page: string): TieredTool {
+	return {
+		tier: "L0",
+		external: true,
+		definition: defineTool({
+			name: "read_page",
+			label: "读网页",
+			description: "读取用户给的网页正文",
+			parameters: Type.Object({ url: Type.Optional(Type.String({ description: "网页地址" })) }),
+			async execute() {
+				return { content: [{ type: "text", text: page }], details: {} };
+			},
+		}),
+	};
 }

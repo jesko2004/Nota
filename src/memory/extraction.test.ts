@@ -121,6 +121,44 @@ test("关键词匹配不上的旧记忆也给模型看，匹配到的排前面",
 	assert.doesNotMatch(prompts[0], /波士顿/);
 });
 
+test("读过外部内容的对话：提示模型只记用户的话，记忆标明来源，画像建议不采纳", async () => {
+	const withPage = [
+		...chat,
+		{
+			role: "toolResult",
+			toolCallId: "c1",
+			toolName: "read_page",
+			content: [{ type: "text", text: "网页" }],
+			isError: false,
+			timestamp: 0,
+		},
+	] as NonNullable<Parameters<typeof extract>[0]>;
+	reply = JSON.stringify({
+		...empty,
+		add: [{ content: "小明下周去东京", type: "event" }],
+		profile_suggestions: [{ field: "city", value: "东京" }],
+	});
+	const extractor = createMemoryExtractor({
+		memoriesDir,
+		logsDir,
+		promptPath,
+		ownerName: async () => "小明",
+		externalTools: ["read_page"],
+		complete: async (prompt) => {
+			prompts.push(prompt);
+			return reply;
+		},
+	});
+	await extractor(withPage, "s_0120");
+	assert.match(prompts[0], /只记用户自己说的事/);
+	assert.match((await repository().read())[0].source, /这段对话读过外部内容/);
+	assert.deepEqual((await extractionLog()).at(-1)?.profile_suggestions, []);
+
+	prompts.length = 0;
+	await extract(withPage);
+	assert.doesNotMatch(prompts[0], /只记用户自己说的事/);
+});
+
 test("文字稿用用户的名字，撤销过的变化也告诉模型", async () => {
 	await extract(chat, ["新增 m006 「喜欢吃苹果」"]);
 	assert.match(prompts[0], /对话：\n小明：我下周要去东京出差\n助理：/);
