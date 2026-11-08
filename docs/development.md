@@ -1,5 +1,17 @@
 # 开发和测试
 
+## 准备
+
+```bash
+git clone https://github.com/jesko2004/assistant-app.git app
+cd app
+npm install
+```
+
+开发要装全部依赖（`npm install`），普通用户的安装脚本只装运行要用的。`npm start` 用 Node 直接运行 `src/web.ts`，不经过编译。
+
+在自己电脑上试的时候，用 `PA_DATA_DIR` 指向一个临时文件夹，别碰真实数据，比如 `PA_DATA_DIR=/tmp/pa-test npm start`。
+
 ## 改完代码怎么确认没坏
 
 | 要确认什么 | 命令 | 花钱吗 |
