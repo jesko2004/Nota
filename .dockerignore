@@ -7,3 +7,4 @@ docs
 *.bat
 Dockerfile
 docker-compose.yml
+scripts
