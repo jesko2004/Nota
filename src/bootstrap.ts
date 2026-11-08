@@ -56,7 +56,6 @@ export async function startAssistant(): Promise<{ assistant: Assistant; modelNam
 				logsDir: LOGS_DIR,
 				dataDir: DATA_DIR,
 				startedAt,
-				budget: config.dailyBudgetUsd,
 				activeMemories: async () => (await memories.read()).filter((memory) => memory.status === "active").length,
 				serviceLines: () => registry.statusLines(),
 			}),

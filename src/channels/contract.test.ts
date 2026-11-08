@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { PassThrough, Writable } from "node:stream";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Assistant } from "../assistant.ts";
 import type { Channel } from "../channel.ts";
 import { createPrintChannel } from "./print.ts";
-import { createTerminalChannel } from "./terminal.ts";
 import { createWebChannel } from "./web/server.ts";
 
 /**
@@ -102,29 +100,6 @@ testChannelContract("只打印", async () => {
 		},
 	} as never);
 	return { channel, seen: () => screen, stop() {} };
-});
-
-testChannelContract("终端", async () => {
-	const input = new PassThrough();
-	let screen = "";
-	const output = new Writable({
-		write(chunk, _encoding, done) {
-			screen += chunk;
-			done();
-		},
-	}) as Writable & { isTTY: boolean; columns: number; rows: number };
-	output.isTTY = true;
-	output.columns = 80;
-	output.rows = 24;
-	const channel = createTerminalChannel({ input, output });
-	return {
-		channel,
-		seen: () => screen,
-		async answer(approved) {
-			input.write(approved ? "y\n" : "n\n");
-		},
-		stop: () => channel.close(),
-	};
 });
 
 testChannelContract("网页", async () => {

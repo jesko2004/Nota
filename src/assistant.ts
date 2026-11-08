@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { askChannel, type Channel, type ChannelReply, createToolConfirm, type ReplyFooter } from "./channel.ts";
-import { type Citation, createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
+import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds } from "./citations.ts";
 import { runCommand } from "./commands.ts";
 import { type CutReason, createConversation } from "./conversation.ts";
-import { findLastTurn, matchCorrection, recordCorrection } from "./correction.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
 import { unbackedClaims } from "./honesty.ts";
+import { findLastTurn } from "./last-turn.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import {
@@ -20,7 +20,6 @@ import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
-const PREVIEW_LENGTH = 80;
 const QUESTION_PREVIEW_LENGTH = 30;
 
 export interface SessionHooks {
@@ -69,8 +68,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	let currentSession: AgentSession | undefined;
 	let reply: ChannelReply | undefined;
 	let citationFilter = createCitationFilter();
-	// 每一轮依据了哪些记忆、改过哪些记忆，撤回时要用。按这一轮用户消息在会话树里的位置记。
-	const turnRecords = new Map<string, { citations: Citation[]; from?: string; to?: string }>();
+	// 每一轮改过哪些记忆，撤回时要用。按这一轮用户消息在会话树里的位置记。
+	const turnRecords = new Map<string, { from?: string; to?: string }>();
 	// 这一轮的用量：一轮可能调用模型好几次。
 	// 这一轮说了什么、哪些工具真的成功了，用来核对“说记下了却没记”。
 	let turn: { usage: TokenUsage; tools: string[]; succeeded: string[]; text: string; model?: string; error?: string } | undefined;
@@ -159,17 +158,18 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		}
 		if (text === "/back" || text.startsWith("/back ")) {
 			const note = text.slice("/back".length).trim();
-			// 用户明确发了命令，不用再问。说“错了”可能是在聊天，才需要确认。
-			const result = await retractLastAnswer(note, channel, { confirm: false });
-			if (result === "nothing") await channel.send("没有可以撤回的回答。");
-			if (note && result !== "nothing") await handleChat(note, channel);
+			// 用户明确发了命令，不用再问。
+			const result = await retractLastAnswer(channel);
+			if (!result) await channel.send("没有可以撤回的回答。");
+			else if (note) await handleChat(note, channel);
 			return;
 		}
 		const result = await conversation.exclusive(() =>
 			runCommand(text, {
 				memoriesDir,
-				usageReport: () => usageReport(options.logsDir, budget, now()),
-				statusReport: options.statusReport ?? (async () => "查不到运行状况。"),
+				// 运行状况和花费合在一个指令里，少记一个。
+				statusReport: async () =>
+					[(await options.statusReport?.()) ?? "查不到运行状况。", await usageReport(options.logsDir, budget, now())].join("\n\n"),
 				readMemories: () => memories.read(),
 				confirm: async (question) => (await askChannel(channel, { question }, options.confirmTimeoutMs)) === "approved",
 				onUndone(description) {
@@ -212,7 +212,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			reply = undefined;
 			const footer = await replyFooter();
 			const last = currentSession && findLastTurn(currentSession);
-			if (last) turnRecords.set(last.userEntryId, { citations: footer?.citations ?? [], from, to: await memoryHead(memoriesDir) });
+			if (last) turnRecords.set(last.userEntryId, { from, to: await memoryHead(memoriesDir) });
 			await current.end(footer);
 			for (const warning of unbackedClaims(stats.text, stats.succeeded)) await channel.send(warning);
 		} catch (error) {
@@ -250,26 +250,16 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 
 	/**
 	 * 撤回上一条回答：发出去的消息收不回，但可以把对话退回到它之前，让它不再影响后面，结束时也不会被提炼。
-	 * 没有可撤回的回答时返回 "nothing"，用户不同意时返回 "declined"。
+	 * 这一轮改过的记忆一起撤销。没有可撤回的回答时返回 false。
 	 */
-	const retractLastAnswer = async (
-		note: string,
-		channel: Channel,
-		{ confirm }: { confirm: boolean },
-	): Promise<"nothing" | "declined" | "retracted"> => {
+	const retractLastAnswer = async (channel: Channel): Promise<boolean> => {
 		const session = currentSession;
 		const last = session && findLastTurn(session);
-		if (!session || !last) return "nothing";
-		const ask = (question: string, details?: string[]) => askChannel(channel, { question, details }, options.confirmTimeoutMs);
+		if (!session || !last) return false;
 
-		const shown = last.answer.replace(/\n*依据[:：].*$/s, "");
-		const preview = shown.length > PREVIEW_LENGTH ? `${shown.slice(0, PREVIEW_LENGTH)}……` : shown;
 		const record = turnRecords.get(last.userEntryId);
 		const changes = record?.from && record.to ? await memoryChangesBetween(memoriesDir, record.from, record.to) : [];
 		const descriptions = changes.map((change) => describeMemoryChange(change.subject));
-		const details = [preview, ...descriptions.map((description) => `这一轮的记忆变化也会撤销：${description}`)];
-		if (confirm && (await ask("要撤回上一条回答吗？撤回后它不再影响后面的对话。", details)) !== "approved") return "declined";
-
 		// 对话退回去了，这一轮改的记忆也要退回去，否则对话和记忆会对不上。
 		await conversation.exclusive(async () => {
 			for (const change of changes) await undoMemoryChange(memoriesDir, change);
@@ -278,37 +268,11 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		undoneInConversation.push(...descriptions);
 		turnRecords.delete(last.userEntryId);
 
-		// 回答错了不一定是记忆错了，每条都问一下，不替用户决定。
-		const invalidated: string[] = [];
-		const active = (await memories.read()).filter((memory) => memory.status === "active");
-		for (const citation of confirm ? (record?.citations ?? []) : []) {
-			const memory = active.find((item) => item.id === citation.memoryId);
-			if (!memory) continue;
-			if ((await ask(`这条回答依据了“${memory.content}”，这条记忆也错了吗？`)) !== "approved") continue;
-			await voidMemory(memory.id, "用户说依据它的回答错了");
-			invalidated.push(memory.id);
-		}
-
-		await recordCorrection(
-			options.logsDir,
-			{ session: session.sessionId, question: last.question, answer: last.answer, note: note || undefined, invalidated },
-			now(),
-		);
 		const question =
 			last.question.length > QUESTION_PREVIEW_LENGTH ? `${last.question.slice(0, QUESTION_PREVIEW_LENGTH)}……` : last.question;
 		const memoryNote = descriptions.length > 0 ? `这一轮的记忆变化也撤销了：${descriptions.join("；")}` : "";
 		await channel.send(`已撤回上一条回答（你问的是“${question}”）。${memoryNote}`);
-		return "retracted";
-	};
-
-	const handleText = async (text: string, channel: Channel) => {
-		const correction = matchCorrection(text);
-		if (!correction) return handleChat(text, channel);
-		const result = await retractLastAnswer(correction.note, channel, { confirm: true });
-		if (result === "nothing") return handleChat(text, channel);
-		// 用户顺带说了对的是什么，接着回答，也会被提炼记住。
-		// 没说的话就到此为止：用户刚拒绝撤回，“说错了”再交给模型，它可能自己去作废记忆。实测确实会。
-		if (correction.note) await handleChat(correction.note, channel);
+		return true;
 	};
 
 	/** 一项项问用户要不要改画像。没回应的留到下次再问，拒绝的就不再问。 */
@@ -352,7 +316,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			try {
 				for (const alert of options.takeAlerts?.() ?? []) await channel.send(alert);
 				if (text.startsWith("/")) await handleCommand(text, channel);
-				else await handleText(text, channel);
+				else await handleChat(text, channel);
 				// 回答完再问，不让用户的这句话等着。
 				await offerProfileChanges(channel);
 			} catch (error) {

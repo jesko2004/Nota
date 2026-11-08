@@ -5,7 +5,7 @@
 | 类型 | 是什么 | 例子 | 怎么登记 |
 |---|---|---|---|
 | 工具 | 助理能做的事 | 记忆、搜索 | `api.registerTool` |
-| 渠道 | 用户从哪里跟助理说话 | 网页、终端、聊天软件 | `api.registerChannel` |
+| 渠道 | 用户从哪里跟助理说话 | 网页、聊天软件 | `api.registerChannel` |
 | 后台服务 | 到点自己做的事 | 备份、心跳、提醒 | `api.registerService` |
 
 接口定义都在 `src/plugins/api.ts`。
@@ -72,7 +72,7 @@ api.registerChannel({
 
 接入后在 `src/channels/contract.test.ts` 里加一个 `testChannelContract`，通过这一整套规则才算接好。规则包括用户能看到回复和通知，只有用户同意才算同意。
 
-入口在 `src/web.ts` 和 `src/main.ts`，用 `runApp(["web"])` 选择启动哪些渠道。
+入口在 `src/web.ts`，用 `runApp(["web"])` 选择启动哪些渠道。
 
 ## 现在不支持的
 

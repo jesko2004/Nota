@@ -38,7 +38,7 @@ export interface Conversation {
 
 const CHECK_INTERVAL_MS = 60_000;
 
-/** 管理一段段对话：何时切分、切分时记日志。和具体渠道无关，终端和以后的其他渠道共用。 */
+/** 管理一段段对话：何时切分、切分时记日志。和具体渠道无关，网页和以后的其他渠道共用。 */
 export async function createConversation(options: ConversationOptions): Promise<Conversation> {
 	const now = options.now ?? Date.now;
 	let session = await options.createSession();

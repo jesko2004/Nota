@@ -8,11 +8,9 @@
 	},
 	"scripts": {
 		"dev": "tsx src/hello.ts",
-		"chat": "tsx src/main.ts",
 		"test": "tsx --test \"src/**/*.test.ts\"",
 		"typecheck": "tsc",
 		"memory:demo": "tsx src/memory/demo.ts",
-		"security:demo": "tsx src/security/demo.ts",
 		"eval": "tsx src/eval/run.ts",
 		"web": "tsx src/web.ts",
 		"lint": "biome check .",

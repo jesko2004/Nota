@@ -6,7 +6,7 @@
 |---|---|---|
 | 类型、代码规范和全部自动测试 | `npm run check` | 不花 |
 | 自动整理代码格式 | `npm run format` | 不花 |
-| 用真实模型试几句话 | `npm run try -- "你好" "/cost"` | 花一点 |
+| 用真实模型试几句话 | `npm run try -- "你好" "/status"` | 花一点 |
 | 用真实模型跑评估集 | `npm run eval` | 花一点 |
 
 推送到 GitHub 后，自动检查会再跑一遍 `npm run check` 的内容，并构建 Docker 镜像、确认它能启动。结果是绿色再部署。

@@ -65,7 +65,6 @@ test("内置插件：工具、渠道和后台服务都登记上了，功能和�
 	assert.deepEqual(tiers, { remember: "L1", recall: "L0", forget: "L1", search_conversations: "L0", web_search: "L0", read_page: "L0" });
 	assert.equal(registry.tools.find((tool) => tool.definition.name === "read_page")?.external, true);
 	assert.equal(registry.channel("web").id, "web");
-	assert.equal(registry.channel("terminal").id, "terminal");
 	const lines = await registry.statusLines();
 	assert.match(lines[0], /^备份：还没备份过/);
 	assert.equal(lines[1], "心跳：没设置");

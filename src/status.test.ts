@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { backupAlert, describeBackup, readLastBackup, recordBackup, type StatusInput, shortReason, statusReport } from "./status.ts";
-import { recordUsage } from "./usage.ts";
 
 let logs: string;
 const at = (date: number, hour = 12) => new Date(2026, 10, date, hour).getTime();
@@ -15,7 +14,6 @@ const input = (extra: Partial<StatusInput> = {}): StatusInput => ({
 	logsDir: logs,
 	dataDir: logs,
 	startedAt: at(1, 9),
-	budget: 1,
 	activeMemories: async () => 6,
 	serviceLines: async () => ["备份：一切正常", "心跳：没设置"],
 	now: at(3, 12),
@@ -55,15 +53,14 @@ test("报错只留真正的原因，不带地址里的令牌", () => {
 	assert.doesNotMatch(reason, /secret-token/);
 });
 
-test("/status：版本、运行时间、记忆、后台服务、花费和磁盘都有", async () => {
-	await recordUsage(logs, { kind: "chat", input: 1, output: 1, cacheRead: 0, cost: 0.5, durationMs: 1 }, at(3));
+test("/status：版本、运行时间、记忆、后台服务和磁盘都有；花费由助理接在后面", async () => {
 	const report = await statusReport(input());
 	assert.match(report, /版本：abc123，已运行 2 天 3 小时/);
 	assert.match(report, /模型：deepseek\/deepseek-flash/);
 	assert.match(report, /记忆：生效 6 条/);
 	assert.match(report, /备份：一切正常/);
 	assert.match(report, /心跳：没设置/);
-	assert.match(report, /花费：今天约 \$0\.50，每日预算 \$1\.00/);
+	assert.doesNotMatch(report, /花费/);
 	assert.match(report, /磁盘：剩余 [\d.]+ GB/);
 });
 

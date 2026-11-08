@@ -1,7 +1,6 @@
 import { appendFile, mkdir, readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { scrubText } from "./security/audit.ts";
-import { formatUsd, readDailyUsage } from "./usage.ts";
 
 export interface BackupRecord {
 	time: string;
@@ -17,7 +16,6 @@ export interface StatusInput {
 	logsDir: string;
 	dataDir: string;
 	startedAt: number;
-	budget: number;
 	activeMemories: () => Promise<number>;
 	/** 各后台服务自己报告的状况。 */
 	serviceLines: () => Promise<string[]>;
@@ -75,13 +73,11 @@ export function hideUrlCredentials(text: string): string {
 /** /status 显示的内容：程序现在是不是健康。 */
 export async function statusReport(input: StatusInput): Promise<string> {
 	const now = input.now ?? Date.now();
-	const today = await readDailyUsage(input.logsDir, now);
 	const lines = [
 		`版本：${input.version}，已运行 ${formatDuration(now - input.startedAt)}`,
 		`模型：${input.modelName}`,
 		`记忆：生效 ${await input.activeMemories()} 条`,
 		...(await input.serviceLines()),
-		`花费：今天约 ${formatUsd(today.cost)}${input.budget > 0 ? `，每日预算 ${formatUsd(input.budget)}` : ""}`,
 		`磁盘：${await describeDisk(input.dataDir)}`,
 	];
 	return lines.join("\n");

@@ -78,7 +78,7 @@ export async function readDailyUsage(logsDir: string, now = Date.now()): Promise
 	return summary;
 }
 
-/** /cost 显示的内容：今天的明细和最近 7 天的总花费。 */
+/** /status 里的花费部分：今天的明细和最近 7 天的总花费。 */
 export async function usageReport(logsDir: string, budget: number, now = Date.now()): Promise<string> {
 	const today = await readDailyUsage(logsDir, now);
 	let recent = 0;

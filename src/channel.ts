@@ -4,7 +4,7 @@ import type { ConfirmationResult, ConfirmToolCall } from "./security/tiers.ts";
 
 /**
  * 接入一个聊天渠道要实现的全部内容。收消息由渠道自己做：收到后调用 assistant.handleMessage(text, channel)。
- * 助理的核心只通过这里和外界说话，不知道对面是终端还是聊天软件。
+ * 助理的核心只通过这里和外界说话，不知道对面是网页还是聊天软件。
  */
 export interface Channel {
 	/** 开始一条回复。能边生成边更新的渠道直接显示，不能的攒到 end 时整条发出。 */

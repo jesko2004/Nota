@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // 不开网页试几句话，用的是真实模型，默认放在临时文件夹，不碰真实数据：
-//   npm run try -- "你好" "/cost"
+//   npm run try -- "你好" "/status"
 //   npm run try -- --data D:\某个文件夹 "你好"   数据留在这个文件夹，下次接着用
 
 const args = process.argv.slice(2);

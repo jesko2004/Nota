@@ -9,9 +9,7 @@ export interface CommandContext {
 	confirm: (question: string) => Promise<boolean>;
 	/** 撤销成功后调用，让这段对话也知道这件事。 */
 	onUndone: (description: string) => void;
-	/** /cost 显示的用量和花费。 */
-	usageReport: () => Promise<string>;
-	/** /status 显示的运行状况。 */
+	/** /status 显示的运行状况和花费。 */
 	statusReport: () => Promise<string>;
 }
 
@@ -27,11 +25,8 @@ export const COMMAND_HELP = [
 	"",
 	"其他",
 	"/new  开始新对话",
-	"/cost  看用量和花费",
-	"/status  看运行状况",
+	"/status  看运行状况和花费",
 	"/help  看所有指令",
-	"",
-	"直接说“这条说错了”也能撤回上一条回答。终端里输入 exit 退出。",
 ].join("\n");
 
 /** 处理用户的命令，这些不发给模型。和具体渠道无关，返回要显示的文字；用户取消时返回空，什么都不用说。 */
@@ -46,8 +41,8 @@ export async function runCommand(line: string, context: CommandContext): Promise
 			return showHistory(context, argument);
 		case "/undo":
 			return undo(context);
+		// /cost 已经合并进 /status，用过的人照样能用。
 		case "/cost":
-			return context.usageReport();
 		case "/status":
 			return context.statusReport();
 		case "/help":

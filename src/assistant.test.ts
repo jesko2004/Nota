@@ -21,8 +21,8 @@ import { recordUsage } from "./usage.ts";
 const run = promisify(execFile);
 
 /**
- * 假聊天软件：和终端完全不同。不能边生成边更新，回复攒成一整条发；用按钮确认，不会打字回答。
- * 助理的核心能用它正常工作，就说明核心没有偷偷依赖终端。
+ * 假聊天软件：和网页完全不同。不能边生成边更新，回复攒成一整条发；用按钮确认，不会打字回答。
+ * 助理的核心能用它正常工作，就说明核心没有偷偷依赖网页。
  */
 class FakeChatApp implements Channel {
 	sent: string[] = [];
@@ -204,7 +204,7 @@ test("到了每日预算就暂停回答，第二天恢复；命令照常能用",
 	assert.match(app.sent[0], /已到每日预算 \$1\.00/);
 	assert.equal((await usageEntries()).length, 1);
 
-	await assistant.handleMessage("/cost", app);
+	await assistant.handleMessage("/status", app);
 	assert.match(app.sent.at(-1) ?? "", /花费：约 \$1\.00，每日预算 \$1\.00/);
 
 	time = new Date(2026, 10, 3, 0, 0).getTime();
@@ -305,113 +305,58 @@ test("用户拒绝写入的内容，对话结束整理记忆时也不会再写�
 	assert.deepEqual(extracted[0].undone, ["用户拒绝了 send_email 「明天开会」"]);
 });
 
-test("说错了：撤回后对话退回去，错话不再影响后面，也不会被提炼；依据的记忆一条条问", async () => {
+test("/back：对话退回去，错话不再影响后面，也不会被提炼", async () => {
 	await start();
-	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
-	await memories.add({ content: "讨厌香菜", type: "preference", source: "会话 s，2026-11-02" });
 	await say("你好", text("你好呀"));
-	await say("吃什么", text("来份香菜配茶。\n依据：m001, m002"));
-	assert.deepEqual(messageTexts(), ["你好", "你好呀", "吃什么", "来份香菜配茶。\n依据：m001, m002"]);
-
-	const answers = ["approved", "approved", "rejected"];
-	app.confirm = (request) => {
-		app.asked.push(request);
-		return Promise.resolve(answers.shift() as "approved" | "rejected");
-	};
-	await say("这条说错了");
-
+	await say("吃什么", text("来份香菜配茶。"));
+	await assistant.handleMessage("/back", app);
 	assert.deepEqual(messageTexts(), ["你好", "你好呀"]);
-	assert.equal(app.asked[0].question, "要撤回上一条回答吗？撤回后它不再影响后面的对话。");
-	assert.deepEqual(app.asked[0].details, ["来份香菜配茶。"]);
-	assert.match(app.asked[1].question, /“喜欢喝茶”，这条记忆也错了吗/);
-	assert.match(app.asked[2].question, /“讨厌香菜”，这条记忆也错了吗/);
+	assert.equal(app.asked.length, 0);
 	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
-	assert.deepEqual(
-		(await memories.read()).map((memory) => memory.status),
-		["invalidated", "active"],
-	);
-
-	const log = JSON.parse(await readFile(join(repo, "logs", "corrections.jsonl"), "utf8"));
-	assert.equal(log.question, "吃什么");
-	assert.match(log.answer, /来份香菜配茶/);
-	assert.deepEqual(log.invalidated, ["m001"]);
 
 	const remaining = harnesses.at(-1)?.session.state.messages.length;
 	await assistant.close();
 	assert.equal(extracted[0].messages, remaining);
-	assert.match(extracted[0].undone?.[0] ?? "", /作废 m001 「喜欢喝茶」/);
 });
 
-test("说错了并带上更正：撤回后直接回答更正的内容", async () => {
-	await start();
-	await say("我住哪", text("你住北京"));
-	await say("你说错了，我住上海", text("知道了，你住上海"));
-	assert.deepEqual(messageTexts(), ["我住上海", "知道了，你住上海"]);
-	assert.equal(app.sent.at(-1), "知道了，你住上海");
-	assert.equal(JSON.parse(await readFile(join(repo, "logs", "corrections.jsonl"), "utf8")).note, "我住上海");
-});
-
-test("不同意撤回：什么都不变，这句话也不交给模型，免得它自己去作废记忆", async () => {
-	await start();
-	await memories.add({ content: "喜欢吃面", type: "preference", source: "会话 s，2026-11-02" });
-	await say("吃什么", text("吃面\n依据：m001"));
-	app.answer = "rejected";
-	await say("说错了", toolCall("forget", { id: "m001", reason: "不该发生" }), text("不该回答"));
-	assert.deepEqual(messageTexts(), ["吃什么", "吃面\n依据：m001"]);
-	assert.equal((await memories.read())[0].status, "active");
-	assert.equal(app.asked.length, 1);
-});
-
-test("不同意撤回但带了更正：不退回，更正内容照常回答", async () => {
+test("说“错了”就是普通聊天，交给模型，不问确认也不撤回", async () => {
 	await start();
 	await say("吃什么", text("吃面"));
-	app.answer = "rejected";
-	await say("说错了，我想吃饭", text("那就吃饭"));
-	assert.deepEqual(messageTexts(), ["吃什么", "吃面", "我想吃饭", "那就吃饭"]);
-});
-
-test("还没回答过时说错了：当普通聊天，不问也不撤回", async () => {
-	await start();
-	await say("错了", text("什么错了？"));
+	await say("错了", text("那换一个？"));
 	assert.equal(app.asked.length, 0);
-	assert.deepEqual(messageTexts(), ["错了", "什么错了？"]);
+	assert.deepEqual(messageTexts(), ["吃什么", "吃面", "错了", "那换一个？"]);
 });
 
-test("撤回时这一轮记下的记忆一起撤销，并先告诉用户；连续说错了能再往前退", async () => {
+test("/back 时这一轮记下的记忆一起撤销，并告诉用户；连续 /back 能再往前退", async () => {
 	await start();
 	await say("第一句", text("第一个回答"));
 	await say("记住喜欢喝茶", toolCall("remember", { content: "喜欢喝茶", type: "preference" }), text("记住了"));
-	await say("错了");
-	assert.match(app.asked[0].details?.at(-1) ?? "", /这一轮的记忆变化也会撤销：新增 m001 「喜欢喝茶」/);
+	await assistant.handleMessage("/back", app);
 	assert.equal(app.sent.at(-1), "已撤回上一条回答（你问的是“记住喜欢喝茶”）。这一轮的记忆变化也撤销了：新增 m001 「喜欢喝茶」");
 	assert.deepEqual(await memories.read(), []);
-	await say("错了");
+	await assistant.handleMessage("/back", app);
 	assert.deepEqual(messageTexts(), []);
 	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 });
 
-test("记下、再作废，然后撤回作废那一轮：对话和记忆都回到作废之前，不会对不上", async () => {
+test("记下、再作废，然后 /back 作废那一轮：对话和记忆都回到作废之前，不会对不上", async () => {
 	await start();
 	await say("记住我喜欢绿茶", toolCall("remember", { content: "喜欢绿茶", type: "preference" }), text("记下了"));
 	await say("我说错了", toolCall("forget", { id: "m001", reason: "用户说错了" }), text("已经作废了"));
 	assert.equal((await memories.read())[0].status, "invalidated");
 
-	await say("这条说错了");
+	await assistant.handleMessage("/back", app);
 	assert.equal((await memories.read())[0].status, "active");
 	assert.deepEqual(messageTexts().at(-1), "记下了");
 	assert.match(app.sent.at(-1) ?? "", /这一轮的记忆变化也撤销了：作废 m001 「喜欢绿茶」/);
 });
 
-test("/back 和说“错了”效果一样，不用经过模型；带更正内容时接着回答", async () => {
+test("/back 不用经过模型；带更正内容时接着回答", async () => {
 	await start();
-	await say("我住哪", text("你住北京"));
-	await assistant.handleMessage("/back", app);
-	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
-	assert.deepEqual(messageTexts(), []);
-
 	await say("我住哪", text("你住北京"));
 	await say("/back 我住上海", text("知道了，你住上海"));
 	assert.deepEqual(messageTexts(), ["我住上海", "知道了，你住上海"]);
+	assert.equal(app.sent.at(-1), "知道了，你住上海");
 });
 
 test("/back 和 /undo 的区别：/undo 只动记忆，对话不变；/back 对话和这一轮的记忆都退回", async () => {
@@ -433,7 +378,7 @@ test("/back 没有可撤回的回答时直接说", async () => {
 	assert.equal(app.sent.at(-1), "没有可以撤回的回答。");
 });
 
-test("/back 不问任何确认：依据的记忆不动，这一轮的记忆变化直接撤销并告诉用户", async () => {
+test("/back 不动这条回答依据的记忆", async () => {
 	await start();
 	await memories.add({ content: "喜欢吃面", type: "preference", source: "会话 s，2026-11-02" });
 	await say("吃什么", text("吃面\n依据：m001"));
@@ -441,20 +386,6 @@ test("/back 不问任何确认：依据的记忆不动，这一轮的记忆变�
 	assert.equal(app.asked.length, 0);
 	assert.deepEqual(messageTexts(), []);
 	assert.equal((await memories.read())[0].status, "active");
-
-	await say("记住喜欢喝茶", toolCall("remember", { content: "喜欢喝茶", type: "preference" }), text("记住了"));
-	await assistant.handleMessage("/back", app);
-	assert.equal(app.asked.length, 0);
-	assert.match(app.sent.at(-1) ?? "", /这一轮的记忆变化也撤销了：新增 m002 「喜欢喝茶」/);
-});
-
-test("说“错了”仍然要确认，它可能只是在聊天", async () => {
-	await start();
-	await say("吃什么", text("吃面"));
-	app.answer = "rejected";
-	await say("错了");
-	assert.equal(app.asked.length, 1);
-	assert.deepEqual(messageTexts(), ["吃什么", "吃面"]);
 });
 
 test("/background 这种不是 /back，按不认识的命令处理", async () => {
@@ -463,21 +394,21 @@ test("/background 这种不是 /back，按不认识的命令处理", async () =>
 	assert.match(app.sent.at(-1) ?? "", /不认识 \/background/);
 });
 
-test("用户事后自己改的记忆不算这一轮的，撤回时不动", async () => {
+test("用户事后自己改的记忆不算这一轮的，/back 时不动", async () => {
 	await start();
 	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
 	await say("喝什么", text("喝茶吧"));
 	await assistant.forgetMemory("m001", app);
-	await say("错了");
+	await assistant.handleMessage("/back", app);
 	assert.equal((await memories.read())[0].status, "invalidated");
 	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 });
 
-test("这一轮的记忆变化用户已经 /undo 过了，撤回时不再撤一次", async () => {
+test("这一轮的记忆变化用户已经 /undo 过了，/back 时不再撤一次", async () => {
 	await start();
 	await say("记住喜欢喝茶", toolCall("remember", { content: "喜欢喝茶", type: "preference" }), text("记住了"));
 	await assistant.handleMessage("/undo", app);
-	await say("错了");
+	await assistant.handleMessage("/back", app);
 	assert.match(app.sent.at(-1) ?? "", /^已撤回上一条回答（你问的是“[^”]+”）。$/);
 	assert.deepEqual(await memories.read(), []);
 });
@@ -668,7 +599,10 @@ test("后台要说的事在用户下次说话时告诉用户，只说一次；/s
 		createSession: async ({ confirm, takeNotices, extraExtensions }) => (await fauxSession(confirm, takeNotices, extraExtensions)).session,
 	});
 	await assistant.handleMessage("/status", app);
-	assert.deepEqual(app.sent, ["（备份失败：连不上）", "一切正常"]);
+	assert.equal(app.sent[0], "（备份失败：连不上）");
+	// 运行状况在前，花费接在后面。
+	assert.match(app.sent[1], /^一切正常\n\n今天：对话 0 次/);
 	await assistant.handleMessage("/status", app);
-	assert.deepEqual(app.sent, ["（备份失败：连不上）", "一切正常", "一切正常"]);
+	assert.equal(app.sent.length, 3);
+	assert.match(app.sent[2], /^一切正常\n\n/);
 });

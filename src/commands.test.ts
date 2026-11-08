@@ -49,7 +49,6 @@ beforeEach(async () => {
 			return answer;
 		},
 		onUndone: (description) => undone.push(description),
-		usageReport: async () => "今天花了很少",
 		statusReport: async () => "一切正常",
 	};
 });
@@ -67,11 +66,11 @@ test("撤销后，修改记录里能看到撤销了哪一条", async () => {
 	assert.match(await runCommand("/memory 喝茶", context), /撤销了：新增 m001 「喜欢喝茶」/);
 });
 
-test("/cost 和 /status 显示对应内容，/help 里都有", async () => {
-	assert.equal(await runCommand("/cost", context), "今天花了很少");
+test("/cost 合并进了 /status：帮助里只列 /status，/cost 照样能用", async () => {
 	assert.equal(await runCommand("/status", context), "一切正常");
-	assert.match(await runCommand("/help", context), /\/cost/);
-	assert.match(await runCommand("/help", context), /\/status/);
+	assert.equal(await runCommand("/cost", context), "一切正常");
+	assert.doesNotMatch(await runCommand("/help", context), /\/cost/);
+	assert.match(await runCommand("/help", context), /\/status {2}看运行状况和花费/);
 });
 
 afterEach(async () => {

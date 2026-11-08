@@ -11,7 +11,7 @@ export interface SearchResult {
 /** 一家搜索服务。新增一家：写一个文件实现它，再加进下面的 SEARCH_PROVIDERS。 */
 export interface SearchProvider {
 	id: string;
-	/** 每次成功搜索的花费（美元），记进 /cost。 */
+	/** 每次成功搜索的花费（美元），记进 /status 的花费。 */
 	costPerSearch: number;
 	/** 搜不到返回空数组；出错就抛出，会换下一家。 */
 	search(query: string, count: number): Promise<SearchResult[]>;
