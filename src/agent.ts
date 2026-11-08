@@ -73,5 +73,3 @@ export async function pickModel(modelRuntime: ModelRuntime, spec: string): Promi
 	const available = await modelRuntime.getAvailable();
 	return available.find((model) => `${model.provider}/${model.id}` === spec);
 }
-
-export const DEFAULT_MODEL = "deepseek/deepseek-flash";

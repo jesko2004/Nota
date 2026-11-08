@@ -1,9 +1,21 @@
-import { startAssistant } from "./bootstrap.ts";
+import { connectModel, prepareApp, startAssistant } from "./bootstrap.ts";
+import { findModelChoice } from "./models.ts";
 import { QUIT_NOTICE, type RunningChannel } from "./plugins/api.ts";
+import { runSetup } from "./setup.ts";
 
 /** 启动助理和指定的渠道，一直运行到用户退出。退出前先整理记忆。 */
 export async function runApp(channelIds: string[]): Promise<void> {
-	const { assistant, modelName, registry } = await startAssistant();
+	const base = await prepareApp();
+	let connected = await connectModel(base);
+	// PA_MODEL 指定的模型不在设置页的列表里，设置页帮不上忙，照旧报错退出。
+	const canSetup = !base.config.model || findModelChoice(base.config.model);
+	if (!connected.model && canSetup && channelIds.includes("web")) {
+		// 第一次用：先在网页上设置。设置页已经开着，聊天页起来后它会自己刷新，不用再开一个浏览器窗口。
+		await runSetup(base, connected.spec);
+		connected = await connectModel(base);
+		base.config = { ...base.config, web: { ...base.config.web, openBrowser: false } };
+	}
+	const { assistant, modelName, registry } = await startAssistant(base, connected);
 	const running: RunningChannel[] = [];
 
 	let shuttingDown = false;

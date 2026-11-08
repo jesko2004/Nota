@@ -1,15 +1,14 @@
-import { DEFAULT_MODEL } from "./agent.ts";
-
 export interface AppConfig {
 	/** 正在运行的代码版本，部署时写进镜像。 */
 	version: string;
-	model: string;
+	/** PA_MODEL 指定的模型。不设时用设置页选的，再没有就用默认的 DeepSeek。 */
+	model?: string;
 	dailyCutHour: number;
 	backupHour: number;
 	backupRemote?: string;
 	heartbeatUrl?: string;
 	dailyBudgetUsd: number;
-	/** 模型的 key，DeepSeek 搜索也用它。不能打印出来。 */
+	/** DeepSeek 的 key，模型和搜索都用它。不能打印出来。 */
 	deepseekApiKey?: string;
 	/** 搜索服务的顺序，前一家搜不到就换下一家。 */
 	searchProviders: string[];
@@ -81,7 +80,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
 	const config: AppConfig = {
 		version: read("PA_VERSION") ?? "开发版",
-		model: read("PA_MODEL") ?? DEFAULT_MODEL,
+		model: read("PA_MODEL"),
 		dailyCutHour: integer("PA_DAILY_CUT_HOUR", 4, 0, 23),
 		backupHour: integer("PA_BACKUP_HOUR", 3, 0, 23),
 		backupRemote,

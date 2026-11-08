@@ -81,6 +81,19 @@ test("已有的数据一点不动，也不多提交", async () => {
 	assert.equal(await git("rev-list", "--count", "HEAD"), before);
 });
 
+test("老仓库补上 settings.json 的忽略项并提交，里面的 key 不会进 Git", async () => {
+	await ensureDataRepo(dir);
+	// 模拟加这一项之前建的仓库。
+	await writeFile(join(dir, ".gitignore"), "memory.db\n");
+	await git("commit", "-qam", "老的忽略列表");
+
+	await ensureDataRepo(dir);
+	assert.equal(await readFile(join(dir, ".gitignore"), "utf8"), "memory.db\nsettings.json\n");
+	assert.equal(await git("log", "-1", "--format=%s"), "init: 补上不进 Git 的文件");
+	await writeFile(join(dir, "settings.json"), '{"model":"a/b","apiKey":"sk-secret"}');
+	assert.equal(await git("status", "--porcelain"), "");
+});
+
 test("已经是 Git 仓库但缺文件：补上文件，不重建仓库", async () => {
 	await git("init", "-q");
 	await ensureDataRepo(dir);

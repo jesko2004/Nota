@@ -9,14 +9,20 @@ export const webSearchPlugin: Plugin = {
 	register(api) {
 		const { config, logsDir } = api.context;
 		const providers: SearchProvider[] = [];
+		const missing: string[] = [];
 		for (const id of config.searchProviders) {
 			const factory = SEARCH_PROVIDERS[id];
 			if (!factory) throw new Error(`不认识搜索服务 ${id}，可以用的有：${Object.keys(SEARCH_PROVIDERS).join("、")}`);
 			const provider = factory(config);
-			if (typeof provider === "string") throw new Error(provider);
-			providers.push(provider);
+			// 缺 key 不算错：用别家模型的人没有 DeepSeek 的 key，搜索关掉就好，在 /status 里说明。
+			if (typeof provider === "string") missing.push(provider);
+			else providers.push(provider);
 		}
-		if (providers.length === 0) return;
+		if (providers.length === 0) {
+			const reason = missing.length > 0 ? missing.join("；") : "PA_SEARCH_PROVIDERS 里没有搜索服务";
+			api.registerService({ id: "web-search", start() {}, status: () => `搜索：没开，${reason}` });
+			return;
+		}
 		api.registerTool(
 			createWebSearchTool({
 				providers,

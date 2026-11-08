@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="color-scheme" content="light dark" />
+		<title>助理 · 设置</title>
+		<link rel="stylesheet" href="/page.css" />
+	</head>
+	<body>
+		<header class="bar">
+			<h1>助理</h1>
+			<span class="status">第一次使用，先设置一下</span>
+		</header>
+
+		<main class="setup-page">
+			<form id="login" class="setup" hidden>
+				<label for="token">访问口令</label>
+				<input id="token" type="password" autocomplete="current-password" />
+				<button type="submit">进入</button>
+				<p id="login-error" class="setup-error" role="alert"></p>
+			</form>
+
+			<form id="setup" class="setup" hidden>
+				<label for="name">怎么称呼你</label>
+				<input id="name" maxlength="20" autocomplete="nickname" placeholder="比如：小明" />
+
+				<label for="model">用哪个模型</label>
+				<select id="model"></select>
+				<p id="model-note" class="setup-note"></p>
+
+				<label for="key">API key</label>
+				<input id="key" type="password" autocomplete="off" spellcheck="false" />
+				<p class="setup-note">在这里拿 key：<a id="key-url" target="_blank" rel="noopener noreferrer"></a></p>
+				<p class="setup-note">key 只存在你自己的数据文件夹里，不进 Git，也不会跟着备份走。</p>
+
+				<button id="save" type="submit">保存并开始</button>
+				<p id="setup-error" class="setup-error" role="alert"></p>
+				<p id="setup-progress" class="setup-note" role="status"></p>
+			</form>
+		</main>
+
+		<script src="/setup.js"></script>
+	</body>
+</html>

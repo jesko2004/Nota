@@ -21,5 +21,8 @@ export interface SearchProvider {
 export type SearchProviderFactory = (config: AppConfig) => SearchProvider | string;
 
 export const SEARCH_PROVIDERS: Record<string, SearchProviderFactory> = {
-	deepseek: (config) => (config.deepseekApiKey ? createDeepSeekSearch(config.deepseekApiKey) : "DeepSeek 搜索需要 DEEPSEEK_API_KEY"),
+	deepseek: (config) =>
+		config.deepseekApiKey
+			? createDeepSeekSearch(config.deepseekApiKey)
+			: "要有 DeepSeek 的 key（设置页选 DeepSeek，或在 .env 写 DEEPSEEK_API_KEY）",
 };

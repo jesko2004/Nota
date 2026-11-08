@@ -118,7 +118,7 @@ test("DeepSeek 出错时说清原因，不带 key", async () => {
 	}
 });
 
-test("插件：默认用 DeepSeek；搜索服务写错或缺 key，启动时就报错", () => {
+test("插件：默认用 DeepSeek；搜索服务写错时启动就报错；缺 key 时不报错，搜索关掉，/status 里说明", async () => {
 	const context = (env: NodeJS.ProcessEnv) => ({
 		config: loadConfig(env),
 		memories: { read: async () => [] } as never,
@@ -135,5 +135,9 @@ test("插件：默认用 DeepSeek；搜索服务写错或缺 key，启动时就�
 		() => createPluginRegistry([webSearchPlugin], context({ DEEPSEEK_API_KEY: "sk", PA_SEARCH_PROVIDERS: "deepseek,google" })),
 		/不认识搜索服务 google，可以用的有：deepseek/,
 	);
-	assert.throws(() => createPluginRegistry([webSearchPlugin], context({})), /DeepSeek 搜索需要 DEEPSEEK_API_KEY/);
+	const withoutKey = createPluginRegistry([webSearchPlugin], context({}));
+	assert.deepEqual(withoutKey.tools, []);
+	assert.deepEqual(await withoutKey.statusLines(), [
+		"搜索：没开，要有 DeepSeek 的 key（设置页选 DeepSeek，或在 .env 写 DEEPSEEK_API_KEY）",
+	]);
 });
