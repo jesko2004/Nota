@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { readOwnerName } from "../profile.ts";
 import { createConversationSearchTool } from "../tools/conversations.ts";
 import { createMemoryTools } from "../tools/memory.ts";
 import type { Plugin } from "./api.ts";
@@ -7,7 +8,8 @@ import type { Plugin } from "./api.ts";
 export const memoryPlugin: Plugin = {
 	id: "memory",
 	register(api) {
-		for (const tool of createMemoryTools(api.context.memories)) api.registerTool(tool);
+		const ownerName = () => readOwnerName(join(api.context.dataDir, "profile.json"));
+		for (const tool of createMemoryTools(api.context.memories, { ownerName })) api.registerTool(tool);
 		api.registerTool(createConversationSearchTool(join(api.context.dataDir, "sessions")));
 	},
 };

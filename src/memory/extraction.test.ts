@@ -327,3 +327,18 @@ test("提示词文件丢失时不调用模型，只记日志", async (t) => {
 	assert.deepEqual(prompts, []);
 	assert.equal((await extractionLog()).length, 1);
 });
+
+test("提炼出的记忆也带出处：对话里说过的是亲口说，附原话；没说过的是推断", async () => {
+	reply = JSON.stringify({
+		...empty,
+		add: [
+			{ content: "小明下周去东京出差", type: "event" },
+			{ content: "小明经常出差", type: "fact" },
+		],
+	});
+	await extract();
+	const trip = await byId("m001");
+	assert.equal(trip?.origin, "said");
+	assert.equal(trip?.quote, "我下周要去东京出差");
+	assert.equal((await byId("m002"))?.origin, "inferred");
+});

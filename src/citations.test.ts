@@ -123,3 +123,19 @@ test("旧对话也能当依据：只认这次真翻到过的那天，编造的�
 	assert.deepEqual(resolveCitations(["c20261107", "c20250101"], [], shown), [{ label: "11 月 7 日的对话" }]);
 	assert.equal(formatCitations(resolveCitations(["c20261107"], [], shown)), "依据：11 月 7 日的对话");
 });
+
+test("依据里写明出处：亲口说、来自网页、推断；早期没有出处的不写", () => {
+	const memories = [
+		memory("m001", "喜欢喝茶", { origin: "said" }),
+		memory("m002", "那家店周一休息", { origin: "external" }),
+		memory("m003", "工作压力大", { origin: "inferred" }),
+		memory("m004", "住在上海"),
+	];
+	const labels = resolveCitations(["m001", "m002", "m003", "m004"], memories, new Set(["m001", "m002", "m003", "m004"])).map(
+		(citation) => citation.label,
+	);
+	assert.match(labels[0], /^喜欢喝茶（.*亲口说）$/);
+	assert.match(labels[1], /来自网页）$/);
+	assert.match(labels[2], /推断）$/);
+	assert.doesNotMatch(labels[3], /亲口说|来自网页|推断/);
+});

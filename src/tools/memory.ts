@@ -1,5 +1,6 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { determineOrigin, originLabel } from "../memory/origin.ts";
 import type { MemoryRepository } from "../memory/repository.ts";
 import { formatMemory, searchMemories, topMemories } from "../memory/search.ts";
 import { MEMORY_TYPES, type MemoryType } from "../memory/store.ts";
@@ -11,8 +12,13 @@ const FALLBACK_LIMIT = 5;
 
 const textResult = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
 
+export interface MemoryToolOptions {
+	/** 用户的名字，判断记忆出处时要先去掉它。 */
+	ownerName?: () => Promise<string>;
+}
+
 /** 三个记忆工具。查找只读（L0）；记下和作废都能用 Git 撤销（L1）。 */
-export function createMemoryTools(memories: MemoryRepository): TieredTool[] {
+export function createMemoryTools(memories: MemoryRepository, options: MemoryToolOptions = {}): TieredTool[] {
 	const remember = defineTool({
 		name: "remember",
 		label: "记住",
@@ -42,13 +48,17 @@ export function createMemoryTools(memories: MemoryRepository): TieredTool[] {
 			if (existing) return textResult(`已经记过了：${formatMemory(existing)}`);
 
 			const date = new Date().toLocaleDateString("sv");
+			// 出处由程序对照这段对话的原文判断，不听模型说：用户说过的才算“亲口说”。
+			const messages = ctx.sessionManager.getBranch().flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+			const origin = determineOrigin(params.content, messages, (await options.ownerName?.()) ?? "");
 			const memory = await memories.add({
 				content: params.content,
 				type: params.type,
 				importance: params.importance,
 				source: `会话 ${ctx.sessionManager.getSessionId()}，${date}`,
+				origin,
 			});
-			return textResult(`已记住：${formatMemory(memory)}`);
+			return textResult(`已记住：${formatMemory(memory)}（${originLabel(origin.kind)}）`);
 		},
 	});
 

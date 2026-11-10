@@ -4,6 +4,7 @@ import type { AgentMessage } from "../conversation.ts";
 import { commitFiles } from "../git.ts";
 import { scrubText } from "../security/audit.ts";
 import { messagesHaveExternalContent } from "../security/external.ts";
+import { determineOrigin, type Origin } from "./origin.ts";
 import { type ProfileSuggestion, validSuggestions } from "./profile-suggestions.ts";
 import { formatMemory, searchMemories, topMemories } from "./search.ts";
 import { addMemory, invalidateMemory, MEMORY_TYPES, type Memory, type MemoryType, readMemories } from "./store.ts";
@@ -66,7 +67,9 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 			const result = parseExtraction(reply);
 
 			const source = `会话 ${sessionId}，${new Date().toLocaleDateString("sv")}${external ? "，这段对话读过外部内容" : ""}`;
-			const { summary, files } = await applyExtraction(options.memoriesDir, result, active, source, undone);
+			// 每条新记忆的出处都对照这段对话的原文判断。
+			const originOf = (content: string) => determineOrigin(content, messages, ownerName);
+			const { summary, files } = await applyExtraction(options.memoriesDir, result, active, source, undone, originOf);
 			if (files.size > 0) {
 				await commitFiles(options.memoriesDir, [...files], commitMessage(summary));
 			}
@@ -138,6 +141,7 @@ async function applyExtraction(
 	active: Memory[],
 	source: string,
 	undone: string[],
+	originOf: (content: string) => Origin = () => ({ kind: "inferred" }),
 ): Promise<{ summary: ExtractionSummary; files: Set<string> }> {
 	const summary: ExtractionSummary = { added: 0, updated: 0, invalidated: 0, skipped: 0 };
 	const files = new Set<string>();
@@ -173,7 +177,7 @@ async function applyExtraction(
 			if (!content || !isMemoryType(item.type)) return false;
 			// 重要性给错不值得丢掉这条记忆，用默认值就好。
 			const importance = isValidImportance(item.importance) ? item.importance : undefined;
-			const memory = await addMemory(dir, { content, type: item.type, source, importance }, onChange);
+			const memory = await addMemory(dir, { content, type: item.type, source, importance, origin: originOf(content) }, onChange);
 			addedIds.set(index, memory.id);
 			contents.add(content);
 			summary.added++;
@@ -188,7 +192,11 @@ async function applyExtraction(
 			const old = typeof item.id === "string" ? activeById.get(item.id) : undefined;
 			const content = safeContent(item.content);
 			if (!old || !content) return false;
-			const next = await addMemory(dir, { content, type: old.type, source, importance: old.importance }, onChange);
+			const next = await addMemory(
+				dir,
+				{ content, type: old.type, source, importance: old.importance, origin: originOf(content) },
+				onChange,
+			);
 			const reason = typeof item.reason === "string" && item.reason.trim() ? item.reason : "对话提炼时更新";
 			await invalidateMemory(dir, old.id, { reason, replacedBy: next.id }, onChange);
 			activeById.delete(old.id);

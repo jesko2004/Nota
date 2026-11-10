@@ -1,4 +1,5 @@
 import type { AgentMessage } from "./conversation.ts";
+import { originLabel } from "./memory/origin.ts";
 import type { Memory } from "./memory/store.ts";
 
 export interface CitationFilter {
@@ -124,9 +125,11 @@ export function formatCitations(citations: Citation[]): string {
 
 function describeMemory(memory: Memory): string {
 	const date = memory.source.match(/\d{4}-(\d{2})-(\d{2})/);
-	const notes = [date ? `${Number(date[1])} 月 ${Number(date[2])} 日记` : "", memory.status === "invalidated" ? "已作废" : ""].filter(
-		Boolean,
-	);
+	const notes = [
+		date ? `${Number(date[1])} 月 ${Number(date[2])} 日记` : "",
+		originLabel(memory.origin),
+		memory.status === "invalidated" ? "已作废" : "",
+	].filter(Boolean);
 	return notes.length > 0 ? `${memory.content}（${notes.join("，")}）` : memory.content;
 }
 

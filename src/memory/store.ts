@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Origin, OriginKind } from "./origin.ts";
 
 export const MEMORY_TYPES = ["preference", "event", "decision", "fact", "person"] as const;
 export type MemoryType = (typeof MEMORY_TYPES)[number];
@@ -17,6 +18,11 @@ export interface Memory {
 	invalidatedAt?: string;
 	reason?: string;
 	replacedBy?: string;
+	/** 怎么来的：亲口说、来自网页还是推断。早期的记忆没有这一项。 */
+	origin?: OriginKind;
+	/** 出处的原话或资料片段。 */
+	quote?: string;
+	originUrl?: string;
 }
 
 export interface NewMemory {
@@ -24,6 +30,7 @@ export interface NewMemory {
 	type: MemoryType;
 	source: string;
 	importance?: number;
+	origin?: Origin;
 }
 
 export interface Invalidation {
@@ -67,17 +74,23 @@ export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChange
 		const path = join(dir, file);
 		const raw = await readFile(path, "utf8").catch(ignoreMissing);
 		const eol = detectEol(raw);
+		const origin = input.origin;
+		const quote = origin?.quote ? singleLine(origin.quote) : undefined;
+		const originUrl = origin?.url ? singleLine(origin.url) : undefined;
 		const block = [
 			`## ${id} ${content}`,
 			`- type: ${input.type}`,
 			"- status: active",
 			`- source: ${source}`,
 			`- importance: ${importance}`,
+			...(origin ? [`- origin: ${origin.kind}`] : []),
+			...(quote ? [`- quote: ${quote}`] : []),
+			...(originUrl ? [`- origin_url: ${originUrl}`] : []),
 			"",
 		].join(eol);
 		const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
 		await writeAtomic(path, raw + separator + block);
-		const memory: Memory = { id, content, type: input.type, status: "active", source, importance };
+		const memory: Memory = { id, content, type: input.type, status: "active", source, importance, origin: origin?.kind, quote, originUrl };
 		await onChange?.({ kind: "added", file, memory });
 		return memory;
 	});
@@ -233,7 +246,14 @@ function parseSection(lines: string[], section: Section): Memory | undefined {
 		invalidatedAt: fields.get("invalidated_at"),
 		reason: fields.get("reason"),
 		replacedBy: fields.get("replaced_by"),
+		origin: parseOrigin(fields.get("origin")),
+		quote: fields.get("quote"),
+		originUrl: fields.get("origin_url"),
 	};
+}
+
+function parseOrigin(value: string | undefined): OriginKind | undefined {
+	return value === "said" || value === "external" || value === "inferred" ? value : undefined;
 }
 
 function isMemoryType(value: unknown): value is MemoryType {

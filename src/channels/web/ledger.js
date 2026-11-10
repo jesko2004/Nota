@@ -108,7 +108,11 @@ function memoryCard(memory, active) {
 	const meta = active ? [memory.id] : [TYPE_LABELS[memory.type] ?? memory.type, memory.id];
 	const learned = dateOf(memory.source);
 	if (learned) meta.push(`${learned}记`);
-	if (memory.source.includes("读过外部内容")) meta.push("那段对话读过网页等外部内容");
+	if (memory.origin === "said") meta.push(memory.quote ? `亲口说：“${memory.quote}”` : "亲口说");
+	else if (memory.origin === "external") meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
+	else if (memory.origin === "inferred") meta.push("助理推断");
+	// 早期的记忆没有出处，只能说那段对话读没读过网页。
+	else if (memory.source.includes("读过外部内容")) meta.push("那段对话读过网页等外部内容");
 	if (!active) {
 		if (memory.invalidatedAt) meta.push(`${dateOf(memory.invalidatedAt) || memory.invalidatedAt}作废`);
 		if (memory.reason) meta.push(`原因：${memory.reason}`);
@@ -204,6 +208,14 @@ function entryText(entry) {
 
 function matches(text, keyword) {
 	return !keyword || text.toLowerCase().includes(keyword.toLowerCase());
+}
+
+function hostOf(url) {
+	try {
+		return url ? `（${new URL(url).host}）` : "";
+	} catch {
+		return "";
+	}
 }
 
 function dateOf(text) {
