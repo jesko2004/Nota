@@ -9,6 +9,7 @@ import { unbackedClaims } from "./honesty.ts";
 import { findLastTurn } from "./last-turn.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
+import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
 import {
 	applyProfileChange,
 	currentProfileValue,
@@ -17,6 +18,7 @@ import {
 	takePendingSuggestions,
 } from "./memory/profile-suggestions.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
+import type { Memory } from "./memory/store.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
@@ -53,6 +55,12 @@ export interface Assistant {
 	handleMessage(text: string, channel: Channel): Promise<void>;
 	/** 作废一条记忆，用于渠道上的“作废”按钮。结果发回 channel。 */
 	forgetMemory(id: string, channel: Channel): Promise<void>;
+	/** 记忆账本：全部记忆（包括已作废的）和修改记录。 */
+	ledger(): Promise<{ memories: Memory[]; entries: LedgerEntry[] }>;
+	/** 在账本里撤销某一次修改。返回要告诉用户的话；撤销不了时抛错说明原因。 */
+	undoChange(sha: string): Promise<string>;
+	/** 在账本里作废一条记忆。页面上已经问过用户，这里不再问。 */
+	invalidateMemory(id: string): Promise<string>;
 	/** 排队执行一件事，不和对话同时进行。比如备份不能和正在写记忆的提炼同时跑。 */
 	exclusive<T>(task: () => Promise<T>): Promise<T>;
 	/** 结束当前对话并收尾。 */
@@ -172,12 +180,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 					[(await options.statusReport?.()) ?? "查不到运行状况。", await usageReport(options.logsDir, budget, now())].join("\n\n"),
 				readMemories: () => memories.read(),
 				confirm: async (question) => (await askChannel(channel, { question }, options.confirmTimeoutMs)) === "approved",
-				onUndone(description) {
-					undoneInConversation.push(description);
-					undoNotices.push(
-						`用户刚撤销了这次记忆变化：${description}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
-					);
-				},
+				onUndone: noteUndone,
 			}),
 		);
 		if (result) await channel.send(result);
@@ -236,6 +239,14 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				now(),
 			);
 		}
+	};
+
+	/** 撤销了一次记忆变化：让这段对话和结束时的提炼都知道它不算数了。 */
+	const noteUndone = (description: string) => {
+		undoneInConversation.push(description);
+		undoNotices.push(
+			`用户刚撤销了这次记忆变化：${description}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
+		);
 	};
 
 	/** 作废一条记忆，并让这段对话和结束时的提炼都知道它不算数了。 */
@@ -339,6 +350,26 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			} catch (error) {
 				await channel.send(`作废失败：${error instanceof Error ? error.message : String(error)}`);
 			}
+		},
+		async ledger() {
+			const [all, entries] = await Promise.all([memories.read(), readLedger(memoriesDir)]);
+			return { memories: all, entries };
+		},
+		async undoChange(sha) {
+			const description = await conversation.exclusive(async () => {
+				// 以账本现在的样子为准：页面可能是旧的，这次修改也许已经撤销过了。
+				const entry = (await readLedger(memoriesDir)).find((item) => item.sha === sha);
+				if (!entry) throw new Error("找不到这次修改");
+				if (!entry.undoable) throw new Error("这次修改已经撤销过了");
+				await undoLedgerEntry(memoriesDir, entry);
+				return describeMemoryChange(entry.subject);
+			});
+			noteUndone(description);
+			return `已撤销：${description}`;
+		},
+		async invalidateMemory(id) {
+			const memory = await voidMemory(id, "用户在记忆账本里作废");
+			return `已作废：${memory.content}`;
 		},
 		exclusive: (task) => conversation.exclusive(task),
 		close: () => conversation.close(),

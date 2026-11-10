@@ -109,6 +109,36 @@ export function invalidateMemory(dir: string, id: string, invalidation: Invalida
 	});
 }
 
+/**
+ * 按意思撤销某次修改里的一条：新增的整节删掉，作废的恢复成生效。
+ * 记忆文件只往后加，后来的记忆紧挨着前面的小节，Git 撤销较早的修改时常常冲突，这时用它。返回改动的文件。
+ */
+export function undoMemorySection(dir: string, item: { action: "added" | "invalidated"; id: string; content: string }): Promise<string> {
+	return enqueue(async () => {
+		for (const file of await listMemoryFiles(dir)) {
+			const path = join(dir, file);
+			const raw = await readFile(path, "utf8");
+			const lines = splitLines(raw);
+			// 编号会被重用，要连内容一起对上，才是当时那一条。
+			const section = findSections(lines).find((candidate) => candidate.id === item.id && candidate.content === item.content);
+			if (!section) continue;
+			let replacement: string[] = [];
+			if (item.action === "invalidated") {
+				replacement = lines.slice(section.start, section.end).flatMap((line) => {
+					const field = line.match(FIELD);
+					if (!field) return [line];
+					if (field[1] === "status") return ["- status: active"];
+					return ["invalidated_at", "reason", "replaced_by"].includes(field[1]) ? [] : [line];
+				});
+			}
+			lines.splice(section.start, section.end - section.start, ...replacement);
+			await writeAtomic(path, lines.join(detectEol(raw)));
+			return file;
+		}
+		throw new Error(`找不到 ${item.id}「${item.content}」`);
+	});
+}
+
 // 编号是“先读最大值再写入”，两个写入同时进行会拿到同一个编号，所以排队执行。
 let queue: Promise<unknown> = Promise.resolve();
 

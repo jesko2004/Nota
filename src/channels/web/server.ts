@@ -38,6 +38,7 @@ const PUBLIC_FILES: Record<string, { file: string; type: string }> = {
 	"/": { file: "page.html", type: "text/html; charset=utf-8" },
 	"/page.js": { file: "page.js", type: "text/javascript; charset=utf-8" },
 	"/page.css": { file: "page.css", type: "text/css; charset=utf-8" },
+	"/ledger.js": { file: "ledger.js", type: "text/javascript; charset=utf-8" },
 };
 
 const HISTORY_LIMIT = 200;
@@ -165,6 +166,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		if (!hasValidToken(req, options.token)) return respond(res, 401, { error: "口令不对" });
 
 		if (req.method === "GET" && path === "/events") return openEventStream(res);
+		if (req.method === "GET" && path === "/ledger") return respond(res, 200, await options.assistant.ledger());
 
 		if (req.method === "POST") {
 			if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
@@ -175,6 +177,16 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			if (path === "/message") return handleMessage(res, body);
 			if (path === "/confirm") return handleConfirm(res, body);
 			if (path === "/forget") return handleForget(res, body);
+			if (path === "/ledger/undo") {
+				if (typeof body.sha !== "string" || !/^[0-9a-f]{40}$/.test(body.sha)) return respond(res, 400, { error: "修改编号不对" });
+				const sha = body.sha;
+				return handleLedgerAction(res, () => options.assistant.undoChange(sha));
+			}
+			if (path === "/ledger/forget") {
+				if (typeof body.id !== "string" || !/^m\d+$/.test(body.id)) return respond(res, 400, { error: "记忆编号不对" });
+				const id = body.id;
+				return handleLedgerAction(res, () => options.assistant.invalidateMemory(id));
+			}
 		}
 		respond(res, 404, { error: "没有这个接口" });
 	};
@@ -214,6 +226,17 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		if (!pending) return respond(res, 404, { error: "这个确认已经结束了" });
 		pending.resolve(body.approved === true ? "approved" : "rejected");
 		respond(res, 200, { ok: true });
+	};
+
+	// 账本页面上已经问过用户了，这里直接做。结果也记进对话，回到聊天时能看到。
+	const handleLedgerAction = async (res: ServerResponse, action: () => Promise<string>) => {
+		try {
+			const message = await action();
+			await channel.send(`（记忆账本）${message}`);
+			respond(res, 200, { ok: true, message });
+		} catch (error) {
+			respond(res, 400, { error: error instanceof Error ? error.message : String(error) });
+		}
 	};
 
 	const handleForget = (res: ServerResponse, body: Record<string, unknown>) => {

@@ -21,6 +21,12 @@ const assistant: Assistant = {
 	async forgetMemory(id) {
 		forgotten.push(id);
 	},
+	ledger: async () => ({ memories: [], entries: [] }),
+	async undoChange(sha) {
+		if (sha === "f".repeat(40)) throw new Error("这次修改已经撤销过了");
+		return `已撤销：${sha.slice(0, 7)}`;
+	},
+	invalidateMemory: async (id) => `已作废：${id}`,
 	exclusive: (task) => task(),
 	async close() {},
 };
@@ -307,4 +313,27 @@ test("关闭时没答的确认算拒绝", async () => {
 	const answer = channel.confirm({ question: "好吗？" }, new AbortController().signal);
 	await channel.close();
 	assert.equal(await answer, "rejected");
+});
+
+test("记忆账本接口：要口令；撤销和作废的结果返回给页面，也记进对话", async () => {
+	const events = await openEvents();
+	assert.equal((await fetch(`${base}/ledger`)).status, 401);
+	assert.deepEqual(await (await fetch(`${base}/ledger`, { headers: auth })).json(), { memories: [], entries: [] });
+
+	assert.equal((await post("/ledger/undo", { sha: "HEAD~1" })).status, 400);
+	assert.equal((await post("/ledger/forget", { id: "../x" })).status, 400);
+
+	const undone = await post("/ledger/undo", { sha: "a".repeat(40) });
+	assert.equal(undone.status, 200);
+	assert.deepEqual(await undone.json(), { ok: true, message: "已撤销：aaaaaaa" });
+	const failed = await post("/ledger/undo", { sha: "f".repeat(40) });
+	assert.equal(failed.status, 400);
+	assert.deepEqual(await failed.json(), { error: "这次修改已经撤销过了" });
+	assert.deepEqual(await (await post("/ledger/forget", { id: "m001" })).json(), { ok: true, message: "已作废：m001" });
+
+	await events.waitFor("notice", 2);
+	assert.deepEqual(
+		events.events.filter((event) => event.type === "notice").map((event) => event.text),
+		["（记忆账本）已撤销：aaaaaaa", "（记忆账本）已作废：m001"],
+	);
 });

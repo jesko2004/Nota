@@ -13,7 +13,7 @@
 			<span id="status" class="status" role="status">连接中</span>
 			<nav class="commands" aria-label="常用命令">
 				<button type="button" data-command="/new" title="结束这段对话，整理记忆，开始新对话">新对话</button>
-				<button type="button" data-command="/memory" title="看现在生效的记忆">记忆</button>
+				<button type="button" id="open-ledger" title="记忆账本：看记住了什么、每次是怎么改的，可以作废和撤销">记忆</button>
 				<button type="button" data-command="/back" title="撤回上一条回答，这一轮的记忆变化也一起撤销">撤回回答</button>
 				<button type="button" data-command="/undo" title="撤销最近一次记忆变化，对话不变，会先问你">撤销记忆</button>
 				<button type="button" data-command="/status" title="看运行状况和花费">状态</button>
@@ -21,6 +21,22 @@
 		</header>
 
 		<main id="log" class="log" aria-live="polite"></main>
+
+		<section id="ledger" class="ledger" aria-label="记忆账本" hidden>
+			<div class="ledger-bar">
+				<h2>记忆账本</h2>
+				<input id="ledger-search" type="search" placeholder="搜索" aria-label="搜索记忆和修改记录" />
+				<button type="button" id="close-ledger">返回对话</button>
+			</div>
+			<div class="ledger-tabs" role="tablist">
+				<button type="button" role="tab" data-tab="active"></button>
+				<button type="button" role="tab" data-tab="changes"></button>
+				<button type="button" role="tab" data-tab="invalid"></button>
+			</div>
+			<p id="ledger-filter" class="ledger-filter" hidden><span></span><button type="button">看全部</button></p>
+			<p id="ledger-message" class="ledger-message" role="status"></p>
+			<div id="ledger-list" class="ledger-list"></div>
+		</section>
 
 		<form id="login" class="login" hidden>
 			<label for="token">访问口令</label>
@@ -35,5 +51,6 @@
 		</form>
 
 		<script src="/page.js"></script>
+		<script src="/ledger.js"></script>
 	</body>
 </html>

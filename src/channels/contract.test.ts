@@ -87,6 +87,9 @@ function testChannelContract(name: string, setup: () => Promise<ChannelHarness>)
 const idleAssistant: Assistant = {
 	async handleMessage() {},
 	async forgetMemory() {},
+	ledger: async () => ({ memories: [], entries: [] }),
+	undoChange: async () => "",
+	invalidateMemory: async () => "",
 	exclusive: (task) => task(),
 	async close() {},
 };

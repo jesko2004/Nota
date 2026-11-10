@@ -606,3 +606,35 @@ test("后台要说的事在用户下次说话时告诉用户，只说一次；/s
 	assert.equal(app.sent.length, 3);
 	assert.match(app.sent[2], /^一切正常\n\n/);
 });
+
+test("记忆账本：能撤销以前的某一次修改，对话和提炼都知道；撤销过的不能再撤销", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	await memories.add({ content: "住在北京", type: "fact", source: "会话 s，2026-11-02" });
+	const { entries } = await assistant.ledger();
+	const teaAdded = entries.find((entry) => entry.title === "新增 m001 「喜欢喝茶」");
+	assert.ok(teaAdded?.undoable);
+
+	// 撤销的不是最近一次，是更早的那次。
+	assert.equal(await assistant.undoChange(teaAdded.sha), "已撤销：新增 m001 「喜欢喝茶」");
+	assert.deepEqual(
+		(await memories.read()).map((memory) => memory.content),
+		["住在北京"],
+	);
+	await assert.rejects(assistant.undoChange(teaAdded.sha), /已经撤销过了/);
+
+	await say("你好", text("你好呀"));
+	await assistant.close();
+	assert.deepEqual(extracted[0].undone, ["新增 m001 「喜欢喝茶」"]);
+});
+
+test("记忆账本：直接作废一条记忆，不再问；已经作废的会说清楚", async () => {
+	await start();
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	assert.equal(await assistant.invalidateMemory("m001"), "已作废：喜欢喝茶");
+	assert.equal(app.asked.length, 0);
+	const [memory] = (await assistant.ledger()).memories;
+	assert.equal(memory.status, "invalidated");
+	assert.equal(memory.reason, "用户在记忆账本里作废");
+	await assert.rejects(assistant.invalidateMemory("m001"), /已经作废了/);
+});

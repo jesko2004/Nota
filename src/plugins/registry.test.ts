@@ -23,6 +23,9 @@ let alerts: string[];
 const assistant: Assistant = {
 	async handleMessage() {},
 	async forgetMemory() {},
+	ledger: async () => ({ memories: [], entries: [] }),
+	undoChange: async () => "",
+	invalidateMemory: async () => "",
 	exclusive: (task) => task(),
 	async close() {},
 };
