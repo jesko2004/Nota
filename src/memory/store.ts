@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Origin, OriginKind } from "./origin.ts";
 
@@ -60,7 +60,7 @@ export async function readMemories(dir: string): Promise<Memory[]> {
 
 /** 新增一条记忆并自动编号，追加到对应类型的文件末尾。onChange 在排队期间执行，下一个写入会等它结束。 */
 export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChangeHandler): Promise<Memory> {
-	return enqueue(async () => {
+	return enqueue(dir, async () => {
 		const content = singleLine(input.content);
 		const source = singleLine(input.source);
 		const importance = input.importance ?? DEFAULT_IMPORTANCE;
@@ -98,7 +98,7 @@ export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChange
 
 /** 作废一条记忆：只改状态并记下原因，不删除，也不动文件里的其他内容。 */
 export function invalidateMemory(dir: string, id: string, invalidation: Invalidation, onChange?: MemoryChangeHandler): Promise<Memory> {
-	return enqueue(async () => {
+	return enqueue(dir, async () => {
 		const reason = singleLine(invalidation.reason);
 		const replacedBy = invalidation.replacedBy;
 		if (!reason) throw new Error("作废原因不能为空");
@@ -127,7 +127,7 @@ export function invalidateMemory(dir: string, id: string, invalidation: Invalida
  * 记忆文件只往后加，后来的记忆紧挨着前面的小节，Git 撤销较早的修改时常常冲突，这时用它。返回改动的文件。
  */
 export function undoMemorySection(dir: string, item: { action: "added" | "invalidated"; id: string; content: string }): Promise<string> {
-	return enqueue(async () => {
+	return enqueue(dir, async () => {
 		for (const file of await listMemoryFiles(dir)) {
 			const path = join(dir, file);
 			const raw = await readFile(path, "utf8");
@@ -153,12 +153,48 @@ export function undoMemorySection(dir: string, item: { action: "added" | "invali
 }
 
 // 编号是“先读最大值再写入”，两个写入同时进行会拿到同一个编号，所以排队执行。
+// 同一个程序里靠这个队列；助理和别的应用（通过 MCP）可能同时写，再加一把文件夹锁。
 let queue: Promise<unknown> = Promise.resolve();
+const LOCK_NAME = ".lock";
+const LOCK_WAIT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
+const LOCK_RETRY_MS = 50;
 
-function enqueue<T>(task: () => Promise<T>): Promise<T> {
-	const result = queue.then(task);
+function enqueue<T>(dir: string, task: () => Promise<T>): Promise<T> {
+	const result = queue.then(() => withDirLock(dir, task));
 	queue = result.catch(() => undefined);
 	return result;
+}
+
+/** 建文件夹是原子操作：建成功的拿到锁，建不了说明别的程序正在写。 */
+async function withDirLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+	await mkdir(dir, { recursive: true });
+	const lock = join(dir, LOCK_NAME);
+	const deadline = Date.now() + LOCK_WAIT_MS;
+	for (;;) {
+		try {
+			await mkdir(lock);
+			break;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			// 写的那个程序中途崩了，锁会一直留着。太旧的就当它不存在。
+			const since = await stat(lock).then(
+				(info) => Date.now() - info.mtimeMs,
+				() => 0,
+			);
+			if (since > LOCK_STALE_MS) {
+				await rm(lock, { recursive: true, force: true });
+				continue;
+			}
+			if (Date.now() > deadline) throw new Error("记忆正被别的程序写入，等了 10 秒还没好，请稍后再试");
+			await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+		}
+	}
+	try {
+		return await task();
+	} finally {
+		await rm(lock, { recursive: true, force: true });
+	}
 }
 
 async function listMemoryFiles(dir: string): Promise<string[]> {

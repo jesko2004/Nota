@@ -140,3 +140,28 @@ test("记忆文件夹不存在时当作没有记忆", async () => {
 	assert.deepEqual(await readMemories(join(dir, "不存在")), []);
 	assert.equal((await addMemory(join(dir, "新目录"), coriander)).id, "m001");
 });
+
+test("别的程序正在写（有锁）时等它写完再写；写完锁就去掉", async () => {
+	const { mkdir, rm: remove, stat } = await import("node:fs/promises");
+	await mkdir(join(dir, ".lock"), { recursive: true });
+	let done = false;
+	const adding = addMemory(dir, coriander).then(() => {
+		done = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	assert.equal(done, false);
+	await remove(join(dir, ".lock"), { recursive: true });
+	await adding;
+	assert.equal((await readMemories(dir)).length, 1);
+	await assert.rejects(stat(join(dir, ".lock")));
+});
+
+test("写到一半崩溃留下的旧锁，超过 30 秒就不管它", async () => {
+	const { mkdir, utimes } = await import("node:fs/promises");
+	const lock = join(dir, ".lock");
+	await mkdir(lock, { recursive: true });
+	const old = new Date(Date.now() - 60_000);
+	await utimes(lock, old, old);
+	await addMemory(dir, coriander);
+	assert.equal((await readMemories(dir)).length, 1);
+});
