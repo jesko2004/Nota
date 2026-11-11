@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import type { Assistant } from "../../assistant.ts";
 import type { Channel, ConfirmRequest, ReplyFooter } from "../../channel.ts";
-import { hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
+import { APP_ASSETS, hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
 
 export interface WebChannelOptions {
 	assistant: Assistant;
@@ -39,6 +39,7 @@ const PUBLIC_FILES: Record<string, { file: string; type: string }> = {
 	"/page.js": { file: "page.js", type: "text/javascript; charset=utf-8" },
 	"/page.css": { file: "page.css", type: "text/css; charset=utf-8" },
 	"/ledger.js": { file: "ledger.js", type: "text/javascript; charset=utf-8" },
+	...APP_ASSETS,
 };
 
 const HISTORY_LIMIT = 200;

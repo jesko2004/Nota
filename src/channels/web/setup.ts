@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { ModelChoice } from "../../models.ts";
-import { hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
+import { APP_ASSETS, hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
 
 export interface SetupInput {
 	model: string;
@@ -36,6 +36,7 @@ const FILES: Record<string, { file: string; type: string }> = {
 	"/": { file: "setup.html", type: "text/html; charset=utf-8" },
 	"/setup.js": { file: "setup.js", type: "text/javascript; charset=utf-8" },
 	"/page.css": { file: "page.css", type: "text/css; charset=utf-8" },
+	...APP_ASSETS,
 };
 
 /** 第一次启动、还没有可用模型时的设置页：选模型、填 key 和名字。设置好之后由聊天页接替。 */

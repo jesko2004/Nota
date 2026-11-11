@@ -337,3 +337,19 @@ test("记忆账本接口：要口令；撤销和作废的结果返回给页面�
 		["（记忆账本）已撤销：aaaaaaa", "（记忆账本）已作废：m001"],
 	);
 });
+
+test("图标和应用信息不用口令就能取到，安全规则允许本站的图片和应用信息", async () => {
+	const manifest = await fetch(`${base}/manifest.webmanifest`);
+	assert.equal(manifest.status, 200);
+	assert.match(manifest.headers.get("content-type") ?? "", /^application\/manifest\+json/);
+	assert.equal((await manifest.json()).short_name, "助理");
+	const icon = await fetch(`${base}/icons/icon-192.png`);
+	assert.equal(icon.status, 200);
+	assert.equal(icon.headers.get("content-type"), "image/png");
+	// PNG 文件的开头。
+	assert.deepEqual([...new Uint8Array(await icon.arrayBuffer()).slice(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+	const csp = icon.headers.get("content-security-policy") ?? "";
+	assert.match(csp, /img-src 'self'/);
+	assert.match(csp, /manifest-src 'self'/);
+	assert.match(csp, /default-src 'none'/);
+});

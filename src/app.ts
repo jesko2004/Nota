@@ -37,4 +37,10 @@ export async function runApp(channelIds: string[]): Promise<void> {
 	await registry.startServices(assistant);
 
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => void quit(QUIT_NOTICE));
+	// Windows 托盘启动时：托盘点“退出”就关掉给助理的输入，助理照常整理完记忆再退出。
+	// 只在托盘启动时这样做：Docker 里没有输入，一启动就会读到结尾。
+	if (process.env.PA_TRAY === "1") {
+		process.stdin.on("end", () => void quit(QUIT_NOTICE));
+		process.stdin.resume();
+	}
 }

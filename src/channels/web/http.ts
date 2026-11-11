@@ -6,11 +6,21 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 // 页面不加载任何外部资源，模型的回答里就算有图片链接，也没法把数据带出去。
 export const SECURITY_HEADERS = {
 	"Content-Security-Policy":
-		"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 	"X-Content-Type-Options": "nosniff",
 	"X-Frame-Options": "DENY",
 	"Referrer-Policy": "no-referrer",
 	"Cache-Control": "no-store",
+};
+
+// 图标和“添加到主屏幕”用的应用信息。不含任何数据，不用口令，浏览器取它们时也不会带口令。
+export const APP_ASSETS: Record<string, { file: string; type: string }> = {
+	"/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
+	"/icons/icon-32.png": { file: "icons/icon-32.png", type: "image/png" },
+	"/icons/icon-180.png": { file: "icons/icon-180.png", type: "image/png" },
+	"/icons/icon-192.png": { file: "icons/icon-192.png", type: "image/png" },
+	"/icons/icon-512.png": { file: "icons/icon-512.png", type: "image/png" },
+	"/icons/icon-maskable-512.png": { file: "icons/icon-maskable-512.png", type: "image/png" },
 };
 
 const MAX_BODY_BYTES = 256 * 1024;

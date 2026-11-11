@@ -20,7 +20,12 @@ curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/script
 
 装好后浏览器会自动打开。第一次会让你填称呼、选模型、填 key，填完就能聊。
 
-以后启动：Windows 双击 `用户文件夹\assistant\app\start-assistant.bat`；Mac、Linux 运行 `cd ~/assistant/app && npm start`。关闭时在那个窗口按 Ctrl+C 或 Q，助理会先把这段对话整理进记忆。再运行一次上面那行命令，就是更新到最新版。
+以后启动：
+
+- **Windows**：双击 `用户文件夹\assistant\app\start-assistant.bat`。助理在右下角托盘里运行，没有黑窗口；右键图标可以打开、设置开机自动启动、退出。
+- **Mac、Linux**：运行 `cd ~/assistant/app && npm start`，关闭时在那个窗口按 Ctrl+C 或 Q。
+
+退出时助理会先把这段对话整理进记忆。再运行一次上面那行安装命令，就是更新到最新版。
 
 ## 它记得的事，你都管得了
 
