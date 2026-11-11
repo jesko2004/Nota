@@ -63,12 +63,12 @@ test("握手：说明自己是谁、支持工具，沿用客户端要的协议�
 	server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
 });
 
-test("列出 5 个工具，每个都有说明和参数格式", async () => {
+test("列出 6 个工具，每个都有说明和参数格式", async () => {
 	const reply = await request("tools/list");
 	const tools = (reply.result as { tools: { name: string; inputSchema: { type: string } }[] }).tools;
 	assert.deepEqual(
 		tools.map((tool) => tool.name),
-		["remember", "recall", "forget", "memory_history", "undo_change"],
+		["remember", "recall", "memory_timeline", "forget", "memory_history", "undo_change"],
 	);
 	for (const tool of tools) assert.equal(tool.inputSchema.type, "object");
 });

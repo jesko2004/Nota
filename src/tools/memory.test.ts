@@ -175,3 +175,20 @@ test("记忆提交不带上日志和会话等其他文件", async () => {
 	await callTools(["remember", { content: "不吃香菜", type: "preference" }]);
 	assert.equal(await git("show", "--format=", "--name-only", "HEAD"), "memories/preference.md");
 });
+
+test("看偏好变化：按时间列出相关记忆、作废原因和取代者，最后写现在生效的", async () => {
+	const results = await callTools(
+		["remember", { content: "偏爱乌龙茶", type: "preference" }],
+		["remember", { content: "改喝咖啡", type: "preference" }],
+		["forget", { id: "m001", reason: "说不喝茶了", replaced_by: "m002" }],
+		["preference_timeline", { topic: "乌龙茶" }],
+		["preference_timeline", { topic: "滑雪" }],
+	);
+	const lines = results[3].text.split("\n");
+	assert.equal(lines[0], "“乌龙茶”的变化，从早到晚：");
+	assert.match(lines[1], /记下 \[m001\] 偏爱乌龙茶/);
+	assert.match(results[3].text, /作废 \[m001\] 偏爱乌龙茶，由 m002 取代，原因：说不喝茶了/);
+	assert.match(results[3].text, /记下 \[m002\] 改喝咖啡/);
+	assert.equal(lines.at(-1), "现在生效：[m002] 改喝咖啡");
+	assert.match(results[4].text, /没有和“滑雪”有关的记忆/);
+});

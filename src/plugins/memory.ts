@@ -9,7 +9,8 @@ export const memoryPlugin: Plugin = {
 	id: "memory",
 	register(api) {
 		const ownerName = () => readOwnerName(join(api.context.dataDir, "profile.json"));
-		for (const tool of createMemoryTools(api.context.memories, { ownerName })) api.registerTool(tool);
+		const memoriesDir = join(api.context.dataDir, "memories");
+		for (const tool of createMemoryTools(api.context.memories, { ownerName, memoriesDir })) api.registerTool(tool);
 		api.registerTool(createConversationSearchTool(join(api.context.dataDir, "sessions")));
 	},
 };

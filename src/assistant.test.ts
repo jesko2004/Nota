@@ -638,3 +638,18 @@ test("记忆账本：直接作废一条记忆，不再问；已经作废的会�
 	assert.equal(memory.reason, "用户在记忆账本里作废");
 	await assert.rejects(assistant.invalidateMemory("m001"), /已经作废了/);
 });
+
+test("偏好变化：不带话题列出连成串的变化，带话题给这个话题的时间线", async () => {
+	await start();
+	await memories.add({ content: "偏爱乌龙茶", type: "preference", source: "会话 s，2026-11-02" });
+	await memories.add({ content: "改喝咖啡", type: "preference", source: "会话 s，2026-11-05" });
+	await memories.invalidate("m001", { reason: "说不喝茶了", replacedBy: "m002" });
+	const { groups } = await assistant.timeline();
+	assert.equal(groups?.length, 1);
+	assert.equal(groups?.[0].title, "改喝咖啡");
+	const { events } = await assistant.timeline("乌龙茶");
+	assert.deepEqual(
+		events?.map((event) => `${event.action} ${event.id}`),
+		["added m001", "added m002", "invalidated m001"],
+	);
+});

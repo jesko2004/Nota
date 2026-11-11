@@ -88,6 +88,7 @@ const idleAssistant: Assistant = {
 	async handleMessage() {},
 	async forgetMemory() {},
 	ledger: async () => ({ memories: [], entries: [] }),
+	timeline: async (topic) => (topic ? { events: [] } : { groups: [] }),
 	undoChange: async () => "",
 	invalidateMemory: async () => "",
 	exclusive: (task) => task(),

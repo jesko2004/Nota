@@ -1,9 +1,11 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { readLedger } from "../memory/ledger.ts";
 import { determineOrigin, originLabel } from "../memory/origin.ts";
 import type { MemoryRepository } from "../memory/repository.ts";
 import { formatMemory, searchMemories, topMemories } from "../memory/search.ts";
 import { MEMORY_TYPES, type MemoryType } from "../memory/store.ts";
+import { formatTimeline, topicTimeline } from "../memory/timeline.ts";
 import { scrubText } from "../security/audit.ts";
 import type { TieredTool } from "../security/tiers.ts";
 
@@ -15,6 +17,8 @@ const textResult = (text: string) => ({ content: [{ type: "text" as const, text 
 export interface MemoryToolOptions {
 	/** 用户的名字，判断记忆出处时要先去掉它。 */
 	ownerName?: () => Promise<string>;
+	/** 记忆文件夹。有它才能从修改记录里拿到准确时间，没有就按记忆里写的日期排。 */
+	memoriesDir?: string;
 }
 
 /** 三个记忆工具。查找只读（L0）；记下和作废都能用 Git 撤销（L1）。 */
@@ -108,9 +112,32 @@ export function createMemoryTools(memories: MemoryRepository, options: MemoryToo
 		},
 	});
 
+	const timeline = defineTool({
+		name: "preference_timeline",
+		label: "看偏好变化",
+		description: [
+			"用户问“我对某事的看法、偏好、计划是怎么变的”时使用。",
+			"按时间从早到晚列出和这个话题有关的记忆，包括已作废的，以及每次变化的原因和出处（亲口说的附原话）。",
+			"回答时按时间讲清楚怎么变的、为什么变，不要编造列表里没有的变化。",
+		].join("\n"),
+		parameters: Type.Object({
+			topic: Type.String({ description: "话题关键词，如“茶”“咖啡”“搬家”，多个用空格分开" }),
+		}),
+		async execute(_toolCallId, params) {
+			const all = await memories.read();
+			const entries = options.memoriesDir ? await readLedger(options.memoriesDir) : [];
+			const events = topicTimeline(all, entries, params.topic);
+			if (events.length === 0) return textResult(`没有和“${params.topic}”有关的记忆。可以换个词再查。`);
+			const current = events.filter((event) => event.action === "added" && event.active);
+			const now = current.length > 0 ? current.map((event) => `[${event.id}] ${event.content}`).join("；") : "（都已作废）";
+			return textResult(`“${params.topic}”的变化，从早到晚：\n${formatTimeline(events)}\n现在生效：${now}`);
+		},
+	});
+
 	return [
 		{ tier: "L1", definition: remember },
 		{ tier: "L0", definition: recall },
 		{ tier: "L1", definition: forget },
+		{ tier: "L0", definition: timeline },
 	];
 }

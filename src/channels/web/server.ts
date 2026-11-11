@@ -168,6 +168,10 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 
 		if (req.method === "GET" && path === "/events") return openEventStream(res);
 		if (req.method === "GET" && path === "/ledger") return respond(res, 200, await options.assistant.ledger());
+		if (req.method === "GET" && path === "/timeline") {
+			const topic = (new URL(req.url ?? "/", "http://localhost").searchParams.get("topic") ?? "").slice(0, 100);
+			return respond(res, 200, await options.assistant.timeline(topic));
+		}
 
 		if (req.method === "POST") {
 			if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {

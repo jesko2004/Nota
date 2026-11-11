@@ -19,6 +19,7 @@ import {
 } from "./memory/profile-suggestions.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { Memory } from "./memory/store.ts";
+import { changedGroups, type TimelineEvent, type TimelineGroup, topicTimeline } from "./memory/timeline.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
@@ -57,6 +58,8 @@ export interface Assistant {
 	forgetMemory(id: string, channel: Channel): Promise<void>;
 	/** 记忆账本：全部记忆（包括已作废的）和修改记录。 */
 	ledger(): Promise<{ memories: Memory[]; entries: LedgerEntry[] }>;
+	/** 偏好变化：带话题时是这个话题从早到晚的变化；不带时是最近有过变化的几串。 */
+	timeline(topic?: string): Promise<{ events?: TimelineEvent[]; groups?: TimelineGroup[] }>;
 	/** 在账本里撤销某一次修改。返回要告诉用户的话；撤销不了时抛错说明原因。 */
 	undoChange(sha: string): Promise<string>;
 	/** 在账本里作废一条记忆。页面上已经问过用户，这里不再问。 */
@@ -354,6 +357,11 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		async ledger() {
 			const [all, entries] = await Promise.all([memories.read(), readLedger(memoriesDir)]);
 			return { memories: all, entries };
+		},
+		async timeline(topic) {
+			const [all, entries] = await Promise.all([memories.read(), readLedger(memoriesDir)]);
+			const wanted = topic?.trim();
+			return wanted ? { events: topicTimeline(all, entries, wanted) } : { groups: changedGroups(all, entries) };
 		},
 		async undoChange(sha) {
 			const description = await conversation.exclusive(async () => {

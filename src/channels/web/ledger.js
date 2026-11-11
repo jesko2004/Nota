@@ -48,11 +48,17 @@ function renderLedger() {
 	const active = ledgerData.memories.filter((memory) => memory.status === "active");
 	const invalid = ledgerData.memories.filter((memory) => memory.status === "invalidated");
 	const counts = { active: active.length, changes: ledgerData.entries.length, invalid: invalid.length };
-	const names = { active: "现在记得的", changes: "修改记录", invalid: "已作废" };
+	const names = { active: "现在记得的", timeline: "变化", changes: "修改记录", invalid: "已作废" };
 	for (const tab of ledgerTabs) {
 		const name = tab.dataset.tab;
-		tab.textContent = `${names[name]}（${counts[name]}）`;
+		tab.textContent = counts[name] === undefined ? names[name] : `${names[name]}（${counts[name]}）`;
 		tab.setAttribute("aria-selected", String(name === ledgerTab));
+	}
+	// “变化”要另外向助理要数据，搜索框里写的是话题。
+	if (ledgerTab === "timeline") {
+		ledgerFilter.hidden = true;
+		void loadTimeline(ledgerSearch.value.trim());
+		return;
 	}
 
 	ledgerFilter.hidden = !(ledgerTab === "changes" && ledgerFocus);
@@ -166,6 +172,77 @@ function renderEntries(entries) {
 		}
 		ledgerList.append(card);
 	}
+}
+
+// 打字时每个字都会触发一次，只认最后一次的结果。
+let timelineRequest = 0;
+
+async function loadTimeline(topic) {
+	const mine = ++timelineRequest;
+	let data;
+	try {
+		const response = await fetch(`/timeline?topic=${encodeURIComponent(topic)}`, { headers: { Authorization: `Bearer ${token}` } });
+		if (!response.ok) throw new Error(String(response.status));
+		data = await response.json();
+	} catch {
+		data = null;
+	}
+	if (mine !== timelineRequest || ledgerTab !== "timeline") return;
+	ledgerList.replaceChildren();
+	if (!data) {
+		ledgerList.append(element("p", "empty", "读不到变化记录，请检查连接。"));
+		return;
+	}
+	if (topic) {
+		if (data.events.length === 0) {
+			ledgerList.append(element("p", "empty", `没有和“${topic}”有关的记忆。`));
+			return;
+		}
+		const card = element("div", "ledger-item");
+		card.append(element("p", "ledger-group", `“${topic}”从早到晚`), timelineList(data.events));
+		ledgerList.append(card);
+		return;
+	}
+	ledgerList.append(element("p", "ledger-hint", "在上面的搜索框输入一个话题，比如“茶”，看它从早到晚是怎么变的。"));
+	if (data.groups.length === 0) {
+		ledgerList.append(element("p", "empty", "还没有哪条偏好变过。"));
+		return;
+	}
+	for (const group of data.groups) {
+		const card = element("div", "ledger-item");
+		card.append(element("p", "ledger-content", `现在：${group.title}`), timelineList(group.events));
+		ledgerList.append(card);
+	}
+}
+
+/** 竖着的时间线：每一步写时间、记下还是作废、内容，以及出处或原因。 */
+function timelineList(events) {
+	const list = element("ol", "timeline");
+	for (const event of events) {
+		const stillActive = event.action === "added" && event.active;
+		const item = element("li", `timeline-item ${event.action}${stillActive ? " current" : ""}`);
+		const verb = event.action === "added" ? "记下" : "作废";
+		item.append(element("p", "ledger-meta", `${whenOf(event.when)} · ${verb}${stillActive ? " · 现在生效" : ""}`));
+		item.append(element("p", "ledger-content", event.content));
+		const notes = [];
+		if (event.action === "added") {
+			if (event.origin === "said") notes.push(event.quote ? `亲口说：“${event.quote}”` : "亲口说");
+			else if (event.origin === "external") notes.push("来自网页");
+			else if (event.origin === "inferred") notes.push("助理推断");
+		} else {
+			notes.push(`原因：${event.reason ?? "未说明"}`);
+			if (event.replacedBy) notes.push(`由 ${event.replacedBy} 取代`);
+		}
+		if (notes.length > 0) item.append(element("p", "ledger-meta", notes.join(" · ")));
+		list.append(item);
+	}
+	return list;
+}
+
+function whenOf(text) {
+	const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?$/);
+	if (!match) return text;
+	return `${Number(match[2])} 月 ${Number(match[3])} 日${match[4] ? ` ${match[4]}` : ""}`;
 }
 
 /** 按钮换成“确定 / 取消”，不弹窗。 */

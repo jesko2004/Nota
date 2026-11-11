@@ -6,6 +6,7 @@ import { determineOrigin, originLabel } from "./origin.ts";
 import { createMemoryRepository } from "./repository.ts";
 import { formatMemory, searchMemories, topMemories } from "./search.ts";
 import { MEMORY_TYPES, type Memory, type MemoryType } from "./store.ts";
+import { changedGroups, formatTimeline, topicTimeline } from "./timeline.ts";
 
 /**
  * 记忆的 MCP 服务：让别的 AI 应用（Claude 桌面版、Cursor、Cherry Studio 这类）也能读写同一份记忆。
@@ -114,6 +115,27 @@ export function createMemoryMcpServer(options: MemoryMcpOptions) {
 				if (found.length > 0) return found.map(describe).join("\n");
 				if (candidates.length === 0) return "记忆库里还没有内容。";
 				return `没有匹配“${query}”的记忆。最重要的几条是：\n${topMemories(candidates, 5).map(describe).join("\n")}`;
+			},
+		},
+		{
+			name: "memory_timeline",
+			description:
+				"用户问“我对某事的看法、偏好是怎么变的”时使用：按时间列出这个话题相关的记忆（包括已作废的）、变化原因和出处。不带话题时列出最近有过变化的偏好。",
+			inputSchema: {
+				type: "object",
+				properties: { topic: { type: "string", description: "话题关键词，如“茶”“搬家”" } },
+			},
+			async run(args) {
+				const all = await memories.read();
+				const entries = await readLedger(options.memoriesDir);
+				const topic = typeof args.topic === "string" ? args.topic.trim() : "";
+				if (topic) {
+					const events = topicTimeline(all, entries, topic);
+					return events.length > 0 ? `“${topic}”的变化，从早到晚：\n${formatTimeline(events)}` : `没有和“${topic}”有关的记忆。`;
+				}
+				const groups = changedGroups(all, entries);
+				if (groups.length === 0) return "还没有哪条偏好变过。";
+				return groups.map((group) => `现在：${group.title}\n${formatTimeline(group.events)}`).join("\n\n");
 			},
 		},
 		{

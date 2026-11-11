@@ -22,6 +22,7 @@ const assistant: Assistant = {
 		forgotten.push(id);
 	},
 	ledger: async () => ({ memories: [], entries: [] }),
+	timeline: async (topic) => (topic ? { events: [] } : { groups: [] }),
 	async undoChange(sha) {
 		if (sha === "f".repeat(40)) throw new Error("这次修改已经撤销过了");
 		return `已撤销：${sha.slice(0, 7)}`;
@@ -352,4 +353,10 @@ test("图标和应用信息不用口令就能取到，安全规则允许本站�
 	assert.match(csp, /img-src 'self'/);
 	assert.match(csp, /manifest-src 'self'/);
 	assert.match(csp, /default-src 'none'/);
+});
+
+test("偏好变化接口：要口令；带话题给时间线，不带话题给有过变化的几串", async () => {
+	assert.equal((await fetch(`${base}/timeline?topic=茶`)).status, 401);
+	assert.deepEqual(await (await fetch(`${base}/timeline?topic=${encodeURIComponent("茶")}`, { headers: auth })).json(), { events: [] });
+	assert.deepEqual(await (await fetch(`${base}/timeline`, { headers: auth })).json(), { groups: [] });
 });

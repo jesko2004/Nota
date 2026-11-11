@@ -515,3 +515,48 @@ button:disabled {
 .ledger-question {
 	font-size: 14px;
 }
+
+/* 偏好变化时间线 */
+.ledger-hint {
+	margin: 0 0 4px;
+	font-size: 14px;
+	color: var(--muted);
+}
+
+.timeline {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0 0 0 16px;
+	border-left: 2px solid var(--line);
+}
+
+.timeline-item {
+	position: relative;
+	padding: 4px 0 10px 8px;
+}
+
+.timeline-item::before {
+	content: "";
+	position: absolute;
+	left: -22px;
+	top: 10px;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--surface);
+	border: 2px solid var(--muted);
+}
+
+.timeline-item.invalidated .ledger-content {
+	color: var(--muted);
+	text-decoration: line-through;
+}
+
+.timeline-item.current::before {
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.timeline-item.current .ledger-content {
+	font-weight: 600;
+}
