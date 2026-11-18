@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { explainFailure } from "./model-errors.ts";
 import { findModelChoice, MODEL_CHOICES, modelNote, providerOf } from "./models.ts";
 import { checkApiKey, readSettings, settingsPath, writeSettings } from "./settings.ts";
-import { explainFailure } from "./setup.ts";
 
 let dir: string;
 
@@ -51,5 +51,7 @@ test("key 试不通时，常见的原因换成人话", () => {
 	assert.equal(explainFailure('401: {"message":"Invalid Authentication","type":"invalid_authentication_error"}'), "key 不对，或者已经失效");
 	assert.equal(explainFailure("402 Insufficient Balance"), "账户余额不足或额度用完了");
 	assert.match(explainFailure("模型调用未完成（aborted）"), /连不上/);
-	assert.equal(explainFailure("500 服务器开小差"), "500 服务器开小差");
+	assert.equal(explainFailure("500 服务器开小差"), "服务那边暂时出错了，过一会儿再试");
+	assert.equal(explainFailure("429 Too Many Requests"), "请求太频繁，服务那边限流了，过一会儿再试");
+	assert.equal(explainFailure("模型返回了奇怪的东西"), "模型返回了奇怪的东西");
 });

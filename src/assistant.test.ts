@@ -574,7 +574,9 @@ test("过了凌晨 4 点，下一句话先整理旧对话，通知发到渠道",
 test("模型报错和异常都告诉用户，之后还能继续聊", async () => {
 	await start();
 	await say("你好", fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "余额不足" }));
-	assert.ok(app.sent.some((message) => /模型调用失败：余额不足/.test(message)));
+	// 原因换成人话，只说一次。
+	assert.equal(app.sent.filter((message) => message.startsWith("模型调用失败")).length, 1);
+	assert.ok(app.sent.includes("模型调用失败：账户余额不足或额度用完了。发 /status 可以看用的是哪个模型。"));
 	await say("再试试", text("好了"));
 	assert.equal(app.sent.at(-1), "好了");
 });
@@ -707,4 +709,48 @@ test("整理记忆时想改旧记忆：先存起来，下次说完话再问；�
 	const askedBefore = app.asked.length;
 	await say("再见", text("再见"));
 	assert.equal(app.asked.length, askedBefore);
+});
+
+test("拒绝过的改动记下来，下次整理记忆提出同一件事时不再问", async () => {
+	await memories.add({ content: "住在北京", type: "fact", source: "会话 s，2026-11-02" });
+	const conflict = { oldId: "m001", oldContent: "住在北京", newContent: "住在上海", reason: "搬家了" };
+	let pending = [conflict];
+	assistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		dailyCutHour: 4,
+		confirmTimeoutMs: 50,
+		now: () => time,
+		extractMemories: async () => {
+			const conflicts = pending;
+			pending = [];
+			return { added: 0, updated: 0, invalidated: 0, skipped: 0, conflicts };
+		},
+		createSession: async ({ confirm, takeNotices, extraExtensions }) => (await fauxSession(confirm, takeNotices, extraExtensions)).session,
+	});
+	app.answer = "rejected";
+	await say("我搬到上海了", text("好"));
+	await assistant.handleMessage("/new", app);
+	assert.equal(app.asked.length, 1);
+
+	// 下一段对话整理时又提出同一处改动：直接跳过，不再问。
+	pending = [conflict];
+	await say("你好", text("你好"));
+	await assistant.handleMessage("/new", app);
+	await say("在吗", text("在"));
+	assert.equal(app.asked.length, 1);
+	assert.equal((await memories.read())[0].status, "active");
+});
+
+test("临时出错时自动重试：只提示一句在重试，重试成功就不报失败", async () => {
+	await start();
+	await say(
+		"你好",
+		fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "503 Service Unavailable: overloaded" }),
+		text("你好呀"),
+	);
+	assert.ok(app.sent.includes("（模型那边暂时出错，正在自动重试）"));
+	assert.ok(!app.sent.some((message) => message.startsWith("模型调用失败")));
+	assert.equal(app.sent.at(-1), "你好呀");
 });

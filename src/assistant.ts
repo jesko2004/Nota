@@ -7,7 +7,18 @@ import { type CutReason, createConversation } from "./conversation.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
 import { unbackedClaims } from "./honesty.ts";
 import { findLastTurn } from "./last-turn.ts";
-import { applyConflict, describeConflict, type PendingConflict, savePendingConflicts, takePendingConflicts } from "./memory/conflicts.ts";
+import {
+	applyConflict,
+	DECLINED_CONFLICTS_FILE,
+	declinedKey,
+	describeConflict,
+	PENDING_CONFLICTS_FILE,
+	type PendingConflict,
+	readDeclined,
+	recordDeclined,
+	savePendingConflicts,
+	takePendingConflicts,
+} from "./memory/conflicts.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
@@ -21,6 +32,7 @@ import {
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { Memory } from "./memory/store.ts";
 import { changedGroups, type TimelineEvent, type TimelineGroup, topicTimeline } from "./memory/timeline.ts";
+import { explainFailure } from "./model-errors.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
@@ -88,7 +100,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	const now = () => options.now?.() ?? Date.now();
 	const budget = options.dailyBudgetUsd ?? 0;
 	const pendingProfileFile = join(options.logsDir, "profile-suggestions.json");
-	const pendingConflictFile = join(options.logsDir, "pending-conflicts.json");
+	const pendingConflictFile = join(options.logsDir, PENDING_CONFLICTS_FILE);
+	const declinedConflictFile = join(options.logsDir, DECLINED_CONFLICTS_FILE);
 
 	// /undo 只改记忆文件，这段对话的上下文里还留着原话，模型和结束时的提炼都不知道它不算数了，所以要告诉它们。
 	let undoneInConversation: string[] = [];
@@ -129,12 +142,13 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 					addUsage(turn.usage, event.message.usage);
 					turn.model = event.message.model;
 				}
-				if (event.message.stopReason === "error") {
-					const reason = event.message.errorMessage ?? "未知错误";
-					if (turn) turn.error = reason;
-					void activeChannel?.send(`模型调用失败：${reason}。请检查网络和账户余额。`);
-				}
+				// 先只记下来：Pi 遇到临时错误会自动重试，重试成功就不该报错。整轮结束还失败才告诉用户。
+				if (event.message.stopReason === "error" && turn) turn.error = event.message.errorMessage ?? "未知错误";
 			}
+			if (event.type === "auto_retry_start" && event.attempt === 1) {
+				void activeChannel?.send("（模型那边暂时出错，正在自动重试）");
+			}
+			if (event.type === "auto_retry_end" && event.success && turn) turn.error = undefined;
 		});
 		currentSession = session;
 		return session;
@@ -146,7 +160,13 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		const summary = await extractMemories(messages, sessionId, undoneInConversation);
 		// 整理记忆可能发生在退出时或半夜，用户不在，先存起来，等用户下次说话再问。
 		if (options.profilePath && summary?.profileSuggestions) await savePendingSuggestions(pendingProfileFile, summary.profileSuggestions);
-		if (summary?.conflicts) await savePendingConflicts(pendingConflictFile, summary.conflicts);
+		if (summary?.conflicts) {
+			const declined = await readDeclined(declinedConflictFile);
+			await savePendingConflicts(
+				pendingConflictFile,
+				summary.conflicts.filter((conflict) => !declined.has(declinedKey(conflict))),
+			);
+		}
 		undoneInConversation = [];
 		undoNotices = [];
 		if (reason === "daily") {
@@ -219,6 +239,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		try {
 			await conversation.send(text);
 			reply = undefined;
+			if (stats.error) await channel.send(`模型调用失败：${explainFailure(stats.error)}。发 /status 可以看用的是哪个模型。`);
 			const footer = await replyFooter();
 			const last = currentSession && findLastTurn(currentSession);
 			if (last) turnRecords.set(last.userEntryId, { from, to: await memoryHead(memoriesDir) });
@@ -299,6 +320,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		for (const conflict of pending) {
 			const answer = await askChannel(channel, describeConflict(conflict), options.confirmTimeoutMs);
 			if (answer === "timeout") later.push(conflict);
+			// 拒绝过的记下来，整理记忆时不再问同一件事。
+			if (answer === "rejected") await recordDeclined(declinedConflictFile, conflict);
 			if (answer !== "approved") continue;
 			const done = await conversation.exclusive(() => applyConflict(memories, conflict));
 			await channel.send(done ? `已更新：${done}。不对的话可以在“记忆”账本里撤销。` : `“${conflict.oldContent}”已经被改过了，这次没有动。`);

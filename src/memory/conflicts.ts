@@ -9,6 +9,8 @@ import type { Memory, MemoryType } from "./store.ts";
  * 对话结束时的整理不再直接改旧记忆，先存在这里，等你下次说话时一条条问。
  */
 export interface PendingConflict {
+	/** 哪一类：重复、过期是记忆整理找出的，没有就是新旧说法不一样。 */
+	kind?: "duplicate" | "expired";
 	oldId: string;
 	oldContent: string;
 	reason: string;
@@ -22,6 +24,10 @@ export interface PendingConflict {
 	replacedBy?: string;
 	replacedByContent?: string;
 }
+
+/** 存在 logs 文件夹里的两个清单：等用户确认的改动，和用户拒绝过的。 */
+export const PENDING_CONFLICTS_FILE = "pending-conflicts.json";
+export const DECLINED_CONFLICTS_FILE = "declined-conflicts.json";
 
 const NEGATION = /[不没别未非无]/g;
 const SIMILARITY = 0.75;
@@ -51,6 +57,15 @@ export function findConflicting(content: string, active: Memory[], ownerName = "
 
 /** 给用户的问题和补充说明。 */
 export function describeConflict(conflict: PendingConflict): { question: string; details: string[] } {
+	if (conflict.kind === "duplicate") {
+		return {
+			question: `“${conflict.oldContent}”和“${conflict.replacedByContent ?? ""}”说的是一回事，要只留下后面这条吗？`,
+			details: ["前面那条会作废，以后可以在“记忆”账本里撤销"],
+		};
+	}
+	if (conflict.kind === "expired") {
+		return { question: `“${conflict.oldContent}”的日期已经过了，要作废吗？`, details: [`原因：${conflict.reason}`] };
+	}
 	const details = [`原因：${conflict.reason}`];
 	if (conflict.origin?.kind === "said" && conflict.origin.quote) details.push(`你说过：“${conflict.origin.quote}”`);
 	if (conflict.newContent) {
@@ -94,6 +109,28 @@ export async function takePendingConflicts(file: string): Promise<PendingConflic
 	const pending = await readPending(file);
 	if (pending.length > 0) await writeFile(file, "[]\n", "utf8");
 	return pending;
+}
+
+/** 用户拒绝过的，记下来，整理记忆时不再问同一件事。 */
+export async function recordDeclined(file: string, conflict: PendingConflict): Promise<void> {
+	const declined = await readDeclined(file);
+	declined.add(declinedKey(conflict));
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, `${JSON.stringify([...declined], null, "\t")}\n`, "utf8");
+}
+
+export async function readDeclined(file: string): Promise<Set<string>> {
+	try {
+		const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
+		return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
+	} catch {
+		return new Set();
+	}
+}
+
+/** 同一条旧记忆、同一种改法，才算同一件事。 */
+export function declinedKey(conflict: PendingConflict): string {
+	return [conflict.oldId, conflict.oldContent, conflict.kind ?? "", conflict.newContent ?? conflict.replacedBy ?? ""].join("\u0000");
 }
 
 async function readPending(file: string): Promise<PendingConflict[]> {

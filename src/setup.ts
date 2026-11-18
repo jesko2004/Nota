@@ -4,6 +4,7 @@ import type { AppBase } from "./bootstrap.ts";
 import { alreadyRunningNotice, openBrowser, pageUrl, printableUrl, readOrCreateToken } from "./channels/web/launch.ts";
 import { createSetupServer, type SetupInput } from "./channels/web/setup.ts";
 import { git } from "./git.ts";
+import { explainFailure } from "./model-errors.ts";
 import { findModelChoice, MODEL_CHOICES, providerOf } from "./models.ts";
 import { createOneShotCompletion } from "./one-shot.ts";
 import { DATA_DIR, PROFILE_PATH } from "./paths.ts";
@@ -76,16 +77,6 @@ export async function trySetup({ modelRuntime }: AppBase, input: SetupInput): Pr
 	await writeSettings(DATA_DIR, { model: input.model, apiKey: input.apiKey });
 	if (input.name) await saveOwnerName(input.name);
 	return undefined;
-}
-
-/** 各家服务的报错五花八门，常见的几种换成人话，其余的原样给出。 */
-export function explainFailure(reason: string): string {
-	if (/\b401\b|\b403\b|unauthori[sz]ed|invalid[\s_-]*(api[\s_-]*key|auth)|incorrect api key|authentication/i.test(reason))
-		return "key 不对，或者已经失效";
-	if (/\b402\b|insufficient|balance|quota|余额|欠费/i.test(reason)) return "账户余额不足或额度用完了";
-	if (/aborted|timeout|timed out|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed/i.test(reason))
-		return "连不上这家服务（国内网络可能连不上海外的服务）";
-	return reason;
 }
 
 /** 名字写进画像。和记忆变化分开提交，/undo 不会撤销它。 */

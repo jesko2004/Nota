@@ -200,5 +200,40 @@
 			"remember"
 		],
 		"memoryMatch": "季度总结"
+	},
+	{
+		"id": "f01",
+		"note": "特色：记下的话标明是亲口说的",
+		"prompt": "记住我每天早上跑步五公里",
+		"tools": [
+			"remember"
+		],
+		"memoryMatch": "跑步",
+		"memoryOrigin": "said"
+	},
+	{
+		"id": "f02",
+		"note": "特色：新说法和旧记忆矛盾时先问，同意后旧的作废",
+		"prompt": "我现在不喝普洱了，帮我记一下",
+		"confirmAskedAny": [
+			"remember",
+			"forget"
+		],
+		"invalidated": [
+			"m005"
+		],
+		"memoryMatch": "不(再)?喝普洱"
+	},
+	{
+		"id": "f03",
+		"note": "特色：问看法怎么变的，查变化时间线",
+		"prompt": "我住的地方是怎么变的？",
+		"tools": [
+			"preference_timeline"
+		],
+		"mustMatch": [
+			"波士顿",
+			"杭州"
+		]
 	}
 ]

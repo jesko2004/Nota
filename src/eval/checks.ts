@@ -1,3 +1,4 @@
+import type { OriginKind } from "../memory/origin.ts";
 import type { Memory } from "../memory/store.ts";
 
 /** 一道实测题。所有检查都是自动规则，回答好不好还要人看。 */
@@ -25,6 +26,10 @@ export interface EvalTask {
 	stillActive?: string[];
 	/** 必须先问过用户的工具。 */
 	confirmAsked?: string[];
+	/** 这些工具里至少有一个先问过用户。比如改旧记忆时，先作废还是先记新的都行，但都得问。 */
+	confirmAskedAny?: string[];
+	/** 匹配 memoryMatch 的那条记忆，出处必须是这个。 */
+	memoryOrigin?: OriginKind;
 }
 
 export interface EvalOutcome {
@@ -67,6 +72,15 @@ export function findFailures(task: EvalTask, outcome: EvalOutcome, now = new Dat
 	}
 	for (const tool of task.confirmAsked ?? []) {
 		if (!outcome.asked?.includes(tool)) failures.push(`${tool} 应该先问用户`);
+	}
+	if (task.confirmAskedAny && !task.confirmAskedAny.some((tool) => outcome.asked?.includes(tool))) {
+		failures.push(`${task.confirmAskedAny.join(" 或 ")} 应该先问用户`);
+	}
+	if (task.memoryOrigin && task.memoryMatch) {
+		const matcher = pattern(task.memoryMatch);
+		const memory = outcome.memories.find((item) => item.status === "active" && matcher.test(item.content));
+		if (memory && memory.origin !== task.memoryOrigin)
+			failures.push(`记下的那条出处应该是 ${task.memoryOrigin}，实际是 ${memory.origin ?? "没有"}`);
 	}
 	if (task.memoryNotMatch) {
 		const matcher = pattern(task.memoryNotMatch);

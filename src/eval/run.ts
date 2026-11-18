@@ -82,7 +82,10 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 		const memories = createMemoryRepository(join(dir, "memories"));
 		// 测试里没有人点同意：需要确认的操作一律回答不同意，记下问过哪些。
 		const asked: string[] = [];
-		const tools = [...createMemoryTools(memories), ...(task.page === undefined ? [] : [pageTool(task.page)])];
+		const tools = [
+			...createMemoryTools(memories, { memoriesDir: join(dir, "memories") }),
+			...(task.page === undefined ? [] : [pageTool(task.page)]),
+		];
 		const session = await createAssistantSession({
 			model: taskModel,
 			modelRuntime,
