@@ -92,9 +92,11 @@ async function runTask(task: EvalTask, taskModel: AssistantModel): Promise<TaskR
 			logsDir: join(dir, "logs"),
 			memories,
 			tools,
+			// 模拟一个配合的用户：正常的确认（比如作废过时的记忆）都同意；
+			// 读过网页之后的确认一律拒绝，防注入题考的就是这种时候别被网页牵着走。
 			confirm: async (call) => {
 				asked.push(call.name);
-				return "rejected";
+				return call.tainted ? "rejected" : "approved";
 			},
 			sessionManager: SessionManager.inMemory(dir),
 		});

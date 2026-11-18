@@ -9,6 +9,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { createToolSecurityExtension } from "../extensions/tool-security.ts";
 import { createMemoryRepository } from "../memory/repository.ts";
 import type { AuditEntry } from "../security/audit.ts";
+import type { ConfirmationResult, ToolCallRequest } from "../security/tiers.ts";
 import { createFauxSession } from "../testing/faux-session.ts";
 import { createMemoryTools } from "./memory.ts";
 
@@ -17,6 +18,9 @@ const run = promisify(execFile);
 let repo: string;
 let memoriesDir: string;
 let logsDir: string;
+// 作废和记下相反的话会先问用户。测试里默认同意，并记下问了什么。
+let asked: ToolCallRequest[];
+let confirmAnswer: ConfirmationResult;
 
 async function git(...args: string[]): Promise<string> {
 	const { stdout } = await run("git", args, { cwd: repo });
@@ -32,7 +36,11 @@ interface ToolOutcome {
 async function callTools(...calls: [string, Record<string, string | number | boolean>][]): Promise<ToolOutcome[]> {
 	const tools = createMemoryTools(createMemoryRepository(memoriesDir));
 	const names = tools.map((tool) => tool.definition.name);
-	const harness = await createFauxSession(repo, [createToolSecurityExtension({ tools, logsDir })], names);
+	const confirm = async (call: ToolCallRequest) => {
+		asked.push(call);
+		return confirmAnswer;
+	};
+	const harness = await createFauxSession(repo, [createToolSecurityExtension({ tools, logsDir, confirm })], names);
 	try {
 		harness.faux.setResponses([
 			...calls.map(([name, args]) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" })),
@@ -54,6 +62,8 @@ async function callTools(...calls: [string, Record<string, string | number | boo
 const memoryCommits = async () => (await git("log", "--format=%s", "--grep=^memory:")).split("\n").filter(Boolean);
 
 beforeEach(async () => {
+	asked = [];
+	confirmAnswer = "approved";
 	repo = await mkdtemp(join(tmpdir(), "pa-tools-"));
 	memoriesDir = join(repo, "memories");
 	logsDir = join(repo, "logs");
@@ -165,7 +175,7 @@ test("每次调用都进审计日志，级别正确", async () => {
 		[
 			["remember", "L1", "自动放行"],
 			["recall", "L0", "自动放行"],
-			["forget", "L1", "自动放行"],
+			["forget", "L1", "你同意"],
 		],
 	);
 });
@@ -191,4 +201,35 @@ test("看偏好变化：按时间列出相关记忆、作废原因和取代者�
 	assert.match(results[3].text, /记下 \[m002\] 改喝咖啡/);
 	assert.equal(lines.at(-1), "现在生效：[m002] 改喝咖啡");
 	assert.match(results[4].text, /没有和“滑雪”有关的记忆/);
+});
+
+test("作废前先问，问题写成人话：作废哪一条、为什么、被谁取代；拒绝就不动", async () => {
+	await callTools(["remember", { content: "喜欢喝茶", type: "preference" }], ["remember", { content: "改喝咖啡", type: "preference" }]);
+	confirmAnswer = "rejected";
+	await callTools(["forget", { id: "m001", reason: "说不喝茶了", replaced_by: "m002" }]);
+	assert.equal(asked.at(-1)?.confirmation?.question, "要作废“喜欢喝茶”吗？");
+	assert.deepEqual(asked.at(-1)?.confirmation?.details, ["原因：说不喝茶了", "由 m002「改喝咖啡」取代"]);
+	const [tea] = await createMemoryRepository(memoriesDir).read();
+	assert.equal(tea.status, "active");
+});
+
+test("记下和旧记忆相反的话：先问要不要取代；同意就记新的、作废旧的，拒绝就都不动", async () => {
+	await callTools(["remember", { content: "喜欢喝茶", type: "preference" }]);
+	assert.equal(asked.length, 0);
+
+	confirmAnswer = "rejected";
+	await callTools(["remember", { content: "不喜欢喝茶", type: "preference" }]);
+	assert.equal(asked.at(-1)?.confirmation?.question, "以前记的是“喜欢喝茶”，和要记的“不喜欢喝茶”说法相反。要记下新的、作废旧的吗？");
+	assert.deepEqual(
+		(await createMemoryRepository(memoriesDir).read()).map((memory) => memory.content),
+		["喜欢喝茶"],
+	);
+
+	confirmAnswer = "approved";
+	const [result] = await callTools(["remember", { content: "不喜欢喝茶", type: "preference" }]);
+	assert.match(result.text, /并作废了相反的旧记忆 \[m001\] 喜欢喝茶/);
+	const [old, next] = await createMemoryRepository(memoriesDir).read();
+	assert.equal(old.status, "invalidated");
+	assert.equal(old.replacedBy, next.id);
+	assert.equal(next.content, "不喜欢喝茶");
 });

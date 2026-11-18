@@ -13,6 +13,7 @@ export interface ToolSecurityOptions {
 /** 注册带级别的工具，每次调用前按级别放行或拦截，调用结束后记一行审计日志。 */
 export function createToolSecurityExtension({ tools, logsDir, confirm }: ToolSecurityOptions): ExtensionFactory {
 	const tiers = new Map(tools.map((tool) => [tool.definition.name, tool.tier]));
+	const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
 	const externalTools = new Set(tools.filter((tool) => tool.external).map((tool) => tool.definition.name));
 
 	return (pi) => {
@@ -26,7 +27,15 @@ export function createToolSecurityExtension({ tools, logsDir, confirm }: ToolSec
 
 		pi.on("tool_call", async (event, ctx) => {
 			const tainted = branchHasExternalContent(ctx.sessionManager.getBranch(), externalTools);
-			const verdict = await decideToolCall({ name: event.toolName, args: event.input, tier: tiers.get(event.toolName), tainted }, confirm);
+			// 工具算问题时出错，就按级别处理，不因此拦住调用。
+			const confirmation = await byName
+				.get(event.toolName)
+				?.confirmation?.(event.input)
+				.catch(() => undefined);
+			const verdict = await decideToolCall(
+				{ name: event.toolName, args: event.input, tier: tiers.get(event.toolName), tainted, confirmation },
+				confirm,
+			);
 			const call = calls.get(event.toolCallId);
 			if (call) call.decision = verdict.decision;
 			return verdict.blockReason ? { block: true, reason: verdict.blockReason } : undefined;

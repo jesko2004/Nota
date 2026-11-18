@@ -7,6 +7,7 @@ import { type CutReason, createConversation } from "./conversation.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
 import { unbackedClaims } from "./honesty.ts";
 import { findLastTurn } from "./last-turn.ts";
+import { applyConflict, describeConflict, type PendingConflict, savePendingConflicts, takePendingConflicts } from "./memory/conflicts.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
@@ -87,6 +88,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	const now = () => options.now?.() ?? Date.now();
 	const budget = options.dailyBudgetUsd ?? 0;
 	const pendingProfileFile = join(options.logsDir, "profile-suggestions.json");
+	const pendingConflictFile = join(options.logsDir, "pending-conflicts.json");
 
 	// /undo 只改记忆文件，这段对话的上下文里还留着原话，模型和结束时的提炼都不知道它不算数了，所以要告诉它们。
 	let undoneInConversation: string[] = [];
@@ -144,6 +146,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		const summary = await extractMemories(messages, sessionId, undoneInConversation);
 		// 整理记忆可能发生在退出时或半夜，用户不在，先存起来，等用户下次说话再问。
 		if (options.profilePath && summary?.profileSuggestions) await savePendingSuggestions(pendingProfileFile, summary.profileSuggestions);
+		if (summary?.conflicts) await savePendingConflicts(pendingConflictFile, summary.conflicts);
 		undoneInConversation = [];
 		undoNotices = [];
 		if (reason === "daily") {
@@ -289,6 +292,20 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		return true;
 	};
 
+	/** 整理记忆时想改旧记忆的地方，一项项问用户。同意才改；拒绝就保留旧的；没回应的下次再问。 */
+	const offerConflicts = async (channel: Channel) => {
+		const pending = await takePendingConflicts(pendingConflictFile);
+		const later: PendingConflict[] = [];
+		for (const conflict of pending) {
+			const answer = await askChannel(channel, describeConflict(conflict), options.confirmTimeoutMs);
+			if (answer === "timeout") later.push(conflict);
+			if (answer !== "approved") continue;
+			const done = await conversation.exclusive(() => applyConflict(memories, conflict));
+			await channel.send(done ? `已更新：${done}。不对的话可以在“记忆”账本里撤销。` : `“${conflict.oldContent}”已经被改过了，这次没有动。`);
+		}
+		await savePendingConflicts(pendingConflictFile, later);
+	};
+
 	/** 一项项问用户要不要改画像。没回应的留到下次再问，拒绝的就不再问。 */
 	const offerProfileChanges = async (channel: Channel) => {
 		const profilePath = options.profilePath;
@@ -332,6 +349,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				if (text.startsWith("/")) await handleCommand(text, channel);
 				else await handleChat(text, channel);
 				// 回答完再问，不让用户的这句话等着。
+				await offerConflicts(channel);
 				await offerProfileChanges(channel);
 			} catch (error) {
 				await channel.send(`出错了：${error instanceof Error ? error.message : String(error)}`);
@@ -384,13 +402,16 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 }
 
-function describeExtraction({ added, updated, invalidated, profileSuggestions }: ExtractionSummary): string {
+function describeExtraction({ added, updated, invalidated, profileSuggestions, conflicts }: ExtractionSummary): string {
 	const parts = [
 		added > 0 ? `新增 ${added} 条` : "",
 		updated > 0 ? `更新 ${updated} 条` : "",
 		invalidated > 0 ? `作废 ${invalidated} 条` : "",
 	].filter(Boolean);
 	const summary = parts.length > 0 ? `记忆整理完了：${parts.join("，")}` : "整理完了，没有需要记的";
-	const count = profileSuggestions?.length ?? 0;
-	return count > 0 ? `${summary}。另有 ${count} 条画像修改等你确认` : summary;
+	const waiting = [
+		conflicts?.length ? `${conflicts.length} 处和旧记忆不一样` : "",
+		profileSuggestions?.length ? `${profileSuggestions.length} 条画像修改` : "",
+	].filter(Boolean);
+	return waiting.length > 0 ? `${summary}。另有 ${waiting.join("、")}等你确认` : summary;
 }

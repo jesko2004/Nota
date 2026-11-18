@@ -1,5 +1,6 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { findConflicting } from "../memory/conflicts.ts";
 import { readLedger } from "../memory/ledger.ts";
 import { determineOrigin, originLabel } from "../memory/origin.ts";
 import type { MemoryRepository } from "../memory/repository.ts";
@@ -23,6 +24,15 @@ export interface MemoryToolOptions {
 
 /** 三个记忆工具。查找只读（L0）；记下和作废都能用 Git 撤销（L1）。 */
 export function createMemoryTools(memories: MemoryRepository, options: MemoryToolOptions = {}): TieredTool[] {
+	const conflictsOf = async (content: string) =>
+		content
+			? findConflicting(
+					content,
+					(await memories.read()).filter((memory) => memory.status === "active"),
+					(await options.ownerName?.()) ?? "",
+				)
+			: [];
+
 	const remember = defineTool({
 		name: "remember",
 		label: "记住",
@@ -62,7 +72,14 @@ export function createMemoryTools(memories: MemoryRepository, options: MemoryToo
 				source: `会话 ${ctx.sessionManager.getSessionId()}，${date}`,
 				origin,
 			});
-			return textResult(`已记住：${formatMemory(memory)}（${originLabel(origin.kind)}）`);
+			// 和旧记忆说反了：能走到这里说明用户已经同意用新的取代旧的。
+			const replaced = [];
+			for (const old of await conflictsOf(params.content)) {
+				await memories.invalidate(old.id, { reason: `用户确认改成“${memory.content}”`, replacedBy: memory.id });
+				replaced.push(`[${old.id}] ${old.content}`);
+			}
+			const note = replaced.length > 0 ? `，并作废了相反的旧记忆 ${replaced.join("、")}` : "";
+			return textResult(`已记住：${formatMemory(memory)}（${originLabel(origin.kind)}）${note}`);
 		},
 	});
 
@@ -135,9 +152,38 @@ export function createMemoryTools(memories: MemoryRepository, options: MemoryToo
 	});
 
 	return [
-		{ tier: "L1", definition: remember },
+		{
+			tier: "L1",
+			definition: remember,
+			// 新说法和旧记忆相反时先问：同意就记下新的、作废旧的。
+			async confirmation(args) {
+				const content = typeof (args as { content?: unknown })?.content === "string" ? (args as { content: string }).content.trim() : "";
+				const [old, ...more] = await conflictsOf(content);
+				if (!old) return undefined;
+				const others = more.length > 0 ? [`还有 ${more.length} 条类似的旧记忆也会一起作废`] : [];
+				return {
+					question: `以前记的是“${old.content}”，和要记的“${content}”说法相反。要记下新的、作废旧的吗？`,
+					details: others,
+				};
+			},
+		},
 		{ tier: "L0", definition: recall },
-		{ tier: "L1", definition: forget },
+		{
+			tier: "L1",
+			definition: forget,
+			// 作废前先问，让用户看清作废的是哪一条、为什么。
+			async confirmation(args) {
+				const { id, reason, replaced_by: replacedBy } = (args ?? {}) as { id?: unknown; reason?: unknown; replaced_by?: unknown };
+				const all = await memories.read();
+				const target = all.find((memory) => memory.id === id && memory.status === "active");
+				if (!target) return undefined;
+				const details = [`原因：${typeof reason === "string" ? reason : "未说明"}`];
+				const next =
+					typeof replacedBy === "string" ? all.find((memory) => memory.id === replacedBy && memory.status === "active") : undefined;
+				if (next) details.push(`由 ${next.id}「${next.content}」取代`);
+				return { question: `要作废“${target.content}”吗？`, details };
+			},
+		},
 		{ tier: "L0", definition: timeline },
 	];
 }

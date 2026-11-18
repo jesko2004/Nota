@@ -1,0 +1,124 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { Origin } from "./origin.ts";
+import type { MemoryRepository } from "./repository.ts";
+import type { Memory, MemoryType } from "./store.ts";
+
+/**
+ * 一处要你确认的改动：作废一条旧记忆，可能还要记下取代它的新说法。
+ * 对话结束时的整理不再直接改旧记忆，先存在这里，等你下次说话时一条条问。
+ */
+export interface PendingConflict {
+	oldId: string;
+	oldContent: string;
+	reason: string;
+	/** 取代它的新说法，同意后才记下。 */
+	newContent?: string;
+	type?: MemoryType;
+	importance?: number;
+	origin?: Origin;
+	source?: string;
+	/** 取代它的是一条已经记下的记忆。 */
+	replacedBy?: string;
+	replacedByContent?: string;
+}
+
+const NEGATION = /[不没别未非无]/g;
+const SIMILARITY = 0.75;
+
+/**
+ * 找出和新说法相反的旧记忆：去掉否定词后几乎一样，但一边有否定、一边没有。
+ * 只抓这种程序有把握的矛盾；“喜欢乌龙茶”和“改喝咖啡”这种要懂意思才知道的，交给模型和整理记忆时判断。
+ */
+export function findConflicting(content: string, active: Memory[], ownerName = ""): Memory[] {
+	const target = normalize(content, ownerName);
+	const targetNegated = NEGATION.test(target);
+	NEGATION.lastIndex = 0;
+	const wanted = bigrams(target.replace(NEGATION, ""));
+	if (wanted.size === 0) return [];
+	return active.filter((memory) => {
+		if (memory.content === content) return false;
+		const other = normalize(memory.content, ownerName);
+		const otherNegated = NEGATION.test(other);
+		NEGATION.lastIndex = 0;
+		if (otherNegated === targetNegated) return false;
+		const have = bigrams(other.replace(NEGATION, ""));
+		if (have.size === 0) return false;
+		const shared = [...wanted].filter((pair) => have.has(pair)).length;
+		return shared / Math.min(wanted.size, have.size) >= SIMILARITY;
+	});
+}
+
+/** 给用户的问题和补充说明。 */
+export function describeConflict(conflict: PendingConflict): { question: string; details: string[] } {
+	const details = [`原因：${conflict.reason}`];
+	if (conflict.origin?.kind === "said" && conflict.origin.quote) details.push(`你说过：“${conflict.origin.quote}”`);
+	if (conflict.newContent) {
+		return { question: `以前记的是“${conflict.oldContent}”，这次的说法是“${conflict.newContent}”。要更新吗？`, details };
+	}
+	if (conflict.replacedBy) details.push(`由 ${conflict.replacedBy}「${conflict.replacedByContent ?? ""}」取代`);
+	return { question: `要作废“${conflict.oldContent}”吗？`, details };
+}
+
+/** 用户同意后照做。旧记忆已经被改过（不在了、作废了、内容变了）就不动，返回 undefined。 */
+export async function applyConflict(memories: MemoryRepository, conflict: PendingConflict): Promise<string | undefined> {
+	const old = (await memories.read()).find((memory) => memory.id === conflict.oldId && memory.content === conflict.oldContent);
+	if (old?.status !== "active") return undefined;
+	let replacedBy = conflict.replacedBy;
+	if (conflict.newContent) {
+		const added = await memories.add({
+			content: conflict.newContent,
+			type: conflict.type ?? old.type,
+			importance: conflict.importance ?? old.importance,
+			source: conflict.source ?? old.source,
+			origin: conflict.origin,
+		});
+		replacedBy = added.id;
+	}
+	await memories.invalidate(old.id, { reason: conflict.reason, replacedBy });
+	return conflict.newContent ? `“${conflict.oldContent}”改成了“${conflict.newContent}”` : `作废了“${conflict.oldContent}”`;
+}
+
+/** 存起来，和之前没问完的合在一起。同一条旧记忆只留最新的一处。 */
+export async function savePendingConflicts(file: string, conflicts: PendingConflict[]): Promise<void> {
+	const existing = await readPending(file);
+	// 没有要问的、也没有旧清单，就不用建文件。
+	if (existing.length === 0 && conflicts.length === 0) return;
+	const merged = new Map<string, PendingConflict>();
+	for (const item of [...existing, ...conflicts]) merged.set(`${item.oldId}\0${item.oldContent}`, item);
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, `${JSON.stringify([...merged.values()], null, "\t")}\n`, "utf8");
+}
+
+export async function takePendingConflicts(file: string): Promise<PendingConflict[]> {
+	const pending = await readPending(file);
+	if (pending.length > 0) await writeFile(file, "[]\n", "utf8");
+	return pending;
+}
+
+async function readPending(file: string): Promise<PendingConflict[]> {
+	try {
+		const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
+		return Array.isArray(parsed)
+			? parsed.filter(
+					(item): item is PendingConflict =>
+						typeof item?.oldId === "string" && typeof item?.oldContent === "string" && typeof item?.reason === "string",
+				)
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+function normalize(text: string, ownerName: string): string {
+	let result = text.toLowerCase();
+	for (const name of [ownerName.toLowerCase(), "用户"]) if (name) result = result.split(name).join("");
+	return result.replace(/[\s\p{P}\p{S}]/gu, "");
+}
+
+function bigrams(text: string): Set<string> {
+	const chars = [...text];
+	const pairs = new Set<string>();
+	for (let index = 0; index < chars.length - 1; index++) pairs.add(chars[index] + chars[index + 1]);
+	return pairs;
+}

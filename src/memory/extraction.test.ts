@@ -168,7 +168,7 @@ test("文字稿用用户的名字，撤销过的变化也告诉模型", async ()
 	assert.match(prompts[0], /撤销过：\n（没有）/);
 });
 
-test("新增、更新、作废一次做完，只生成一个提交", async () => {
+test("新增直接记，一个提交；更新和作废不动旧记忆，交给用户确认", async () => {
 	const memories = repository();
 	await memories.add({ content: "住在波士顿", type: "fact", source: "s", importance: 4 });
 	await memories.add({ content: "喜欢喝咖啡", type: "preference", source: "s" });
@@ -181,20 +181,41 @@ test("新增、更新、作废一次做完，只生成一个提交", async () =>
 	});
 	const summary = await extract();
 
-	assert.deepEqual(summary, { added: 1, updated: 1, invalidated: 1, skipped: 0 });
+	assert.deepEqual({ ...summary, conflicts: undefined }, { added: 1, updated: 0, invalidated: 0, skipped: 0, conflicts: undefined });
 	assert.equal(await commitCount(), before + 1);
-	assert.equal(await git("log", "-1", "--format=%s"), "memory: 对话提炼，新增 1 条，更新 1 条，作废 1 条");
+	assert.equal(await git("log", "-1", "--format=%s"), "memory: 对话提炼，新增 1 条，更新 0 条，作废 0 条");
 	assert.equal(await git("status", "--porcelain", "--", "memories"), "");
-
 	assert.equal((await byId("m003"))?.content, "下周去东京出差");
 	assert.match((await byId("m003"))?.source ?? "", /^会话 s_0120，\d{4}-\d{2}-\d{2}$/);
-	const replacement = await byId("m004");
-	assert.equal(replacement?.content, "住在上海");
-	assert.equal(replacement?.type, "fact");
-	assert.equal(replacement?.importance, 4);
-	assert.equal((await byId("m001"))?.status, "invalidated");
-	assert.equal((await byId("m001"))?.replacedBy, "m004");
-	assert.equal((await byId("m002"))?.replacedBy, "m003");
+
+	// 旧记忆都还在、还生效。
+	assert.equal((await byId("m001"))?.status, "active");
+	assert.equal((await byId("m002"))?.status, "active");
+	const [update, invalidation] = summary?.conflicts ?? [];
+	assert.equal(update.oldId, "m001");
+	assert.equal(update.oldContent, "住在波士顿");
+	assert.equal(update.newContent, "住在上海");
+	assert.equal(update.type, "fact");
+	assert.equal(update.importance, 4);
+	assert.equal(update.reason, "搬家了");
+	assert.match(update.source ?? "", /^会话 s_0120，/);
+	assert.deepEqual(
+		{ ...invalidation },
+		{ oldId: "m002", oldContent: "喜欢喝咖啡", reason: "现在喝茶了", replacedBy: "m003", replacedByContent: "下周去东京出差" },
+	);
+});
+
+test("新内容和旧记忆说反了：不直接记，交给用户确认要不要取代旧的", async () => {
+	await repository().add({ content: "小明喜欢吃辣", type: "preference", source: "s" });
+	reply = JSON.stringify({ ...empty, add: [{ content: "小明不吃辣", type: "preference" }] });
+	const summary = await extract();
+	assert.equal(summary?.added, 0);
+	assert.equal(summary?.conflicts?.[0].oldContent, "小明喜欢吃辣");
+	assert.equal(summary?.conflicts?.[0].newContent, "小明不吃辣");
+	assert.deepEqual(
+		(await repository().read()).map((memory) => [memory.content, memory.status]),
+		[["小明喜欢吃辣", "active"]],
+	);
 });
 
 test("模型不听话时，撤销过的内容也记不回来，其他内容照常", async () => {
@@ -247,7 +268,13 @@ test("作废过的内容，同一段对话的提炼也记不回来", async () =>
 
 test("整批提炼能用一次 git revert 撤销", async () => {
 	await repository().add({ content: "住在波士顿", type: "fact", source: "s" });
-	reply = JSON.stringify({ ...empty, update: [{ id: "m001", content: "住在上海", reason: "搬家了" }] });
+	reply = JSON.stringify({
+		...empty,
+		add: [
+			{ content: "下周去东京出差", type: "event" },
+			{ content: "养了一只猫", type: "fact" },
+		],
+	});
 	await extract();
 	await git("revert", "--no-edit", "HEAD");
 	const memories = await repository().read();

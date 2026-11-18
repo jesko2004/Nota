@@ -9,6 +9,17 @@ export interface TieredTool {
 	/** 返回的是别人写的内容，比如网页、邮件。会打上标记，读过之后写操作要用户确认。 */
 	external?: boolean;
 	definition: ReturnType<typeof defineTool>;
+	/**
+	 * 这次调用要不要先问用户，问什么。返回问题就一定先问（L3 照样禁止），返回空就按级别处理。
+	 * 比如作废记忆、记下和旧记忆相反的话：能撤销，但改之前该让用户看一眼。
+	 */
+	confirmation?: (args: unknown) => Promise<ToolConfirmation | undefined>;
+}
+
+/** 给用户看的问题，比“要执行 forget 吗”好懂。 */
+export interface ToolConfirmation {
+	question: string;
+	details?: string[];
 }
 
 export type ToolDecision = "自动放行" | "你同意" | "你拒绝" | "规则拦截" | "超时";
@@ -19,6 +30,8 @@ export interface ToolCallRequest {
 	tier: ToolTier | undefined;
 	/** 这段对话读过外部内容，模型可能被里面的指令影响了。 */
 	tainted?: boolean;
+	/** 工具自己要求先问用户时的问题。 */
+	confirmation?: ToolConfirmation;
 }
 
 export type ConfirmationResult = "approved" | "rejected" | "timeout";
@@ -32,6 +45,14 @@ export interface ToolCallVerdict {
 
 /** 决定一次工具调用能否执行。拿不准的一律拦截：没标级别、没有确认渠道、确认过程出错。 */
 export async function decideToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall): Promise<ToolCallVerdict> {
+	switch (call.tier) {
+		case "L0":
+		case "L1":
+		case "L2":
+			// 工具自己说这次要先问，就先问。
+			if (call.confirmation) return confirmToolCall(call, confirm);
+			break;
+	}
 	switch (call.tier) {
 		case "L0":
 			return { decision: "自动放行" };

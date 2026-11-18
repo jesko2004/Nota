@@ -4,10 +4,11 @@ import type { AgentMessage } from "../conversation.ts";
 import { commitFiles } from "../git.ts";
 import { scrubText } from "../security/audit.ts";
 import { messagesHaveExternalContent } from "../security/external.ts";
+import { findConflicting, type PendingConflict } from "./conflicts.ts";
 import { determineOrigin, type Origin } from "./origin.ts";
 import { type ProfileSuggestion, validSuggestions } from "./profile-suggestions.ts";
 import { formatMemory, searchMemories, topMemories } from "./search.ts";
-import { addMemory, invalidateMemory, MEMORY_TYPES, type Memory, type MemoryType, readMemories } from "./store.ts";
+import { addMemory, MEMORY_TYPES, type Memory, type MemoryType, readMemories } from "./store.ts";
 
 export interface ExtractionOptions {
 	memoriesDir: string;
@@ -29,6 +30,8 @@ export interface ExtractionSummary {
 	skipped: number;
 	/** 画像修改建议，要用户确认才生效。没有时不带这一项。 */
 	profileSuggestions?: ProfileSuggestion[];
+	/** 要改旧记忆的地方（更新、作废、和旧记忆相反的新说法），要用户确认才生效。没有时不带这一项。 */
+	conflicts?: PendingConflict[];
 }
 
 /** undone 是用户在这段对话里撤销过的记忆变化：对话原文还在，不告诉模型的话它会再记回来。 */
@@ -69,15 +72,19 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 			const source = `会话 ${sessionId}，${new Date().toLocaleDateString("sv")}${external ? "，这段对话读过外部内容" : ""}`;
 			// 每条新记忆的出处都对照这段对话的原文判断。
 			const originOf = (content: string) => determineOrigin(content, messages, ownerName);
-			const { summary, files } = await applyExtraction(options.memoriesDir, result, active, source, undone, originOf);
+			const { summary, files, conflicts } = await applyExtraction(options.memoriesDir, result, active, source, undone, originOf, ownerName);
 			if (files.size > 0) {
 				await commitFiles(options.memoriesDir, [...files], commitMessage(summary));
 			}
 			// 外部内容不能改画像：画像影响每一次回答，被人写进去危害最大。
 			const profileSuggestions = external ? [] : validSuggestions(result.profileSuggestions);
-			await log({ session: sessionId, ...summary, profile_suggestions: profileSuggestions });
-			// 画像建议不直接生效，交给调用方问用户。
-			return profileSuggestions.length > 0 ? { ...summary, profileSuggestions } : summary;
+			await log({ session: sessionId, ...summary, profile_suggestions: profileSuggestions, conflicts: conflicts.length });
+			// 画像建议和改旧记忆都不直接生效，交给调用方问用户。
+			return {
+				...summary,
+				...(profileSuggestions.length > 0 ? { profileSuggestions } : {}),
+				...(conflicts.length > 0 ? { conflicts } : {}),
+			};
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			console.warn(`\n[记忆] 这段对话提炼失败，原文还在会话文件里：${reason}`);
@@ -142,7 +149,8 @@ async function applyExtraction(
 	source: string,
 	undone: string[],
 	originOf: (content: string) => Origin = () => ({ kind: "inferred" }),
-): Promise<{ summary: ExtractionSummary; files: Set<string> }> {
+	ownerName = "",
+): Promise<{ summary: ExtractionSummary; files: Set<string>; conflicts: PendingConflict[] }> {
 	const summary: ExtractionSummary = { added: 0, updated: 0, invalidated: 0, skipped: 0 };
 	const files = new Set<string>();
 	const onChange = async ({ file }: { file: string }) => {
@@ -170,6 +178,16 @@ async function applyExtraction(
 		if (!applied) summary.skipped++;
 	};
 
+	// 改旧记忆的一律不在这里做：存起来，等用户下次说话时问，同意了才改。
+	const conflicts: PendingConflict[] = [];
+	const askedAbout = new Set<string>();
+	const ask = (conflict: PendingConflict) => {
+		if (askedAbout.has(conflict.oldId)) return false;
+		askedAbout.add(conflict.oldId);
+		conflicts.push(conflict);
+		return true;
+	};
+
 	for (const [index, item] of result.add.slice(0, MAX_ADDED).entries()) {
 		await attempt(async () => {
 			if (!isRecord(item)) return false;
@@ -177,7 +195,23 @@ async function applyExtraction(
 			if (!content || !isMemoryType(item.type)) return false;
 			// 重要性给错不值得丢掉这条记忆，用默认值就好。
 			const importance = isValidImportance(item.importance) ? item.importance : undefined;
-			const memory = await addMemory(dir, { content, type: item.type, source, importance, origin: originOf(content) }, onChange);
+			const origin = originOf(content);
+			// 和旧记忆说反了：不直接记，问用户要不要用新的取代旧的。
+			const [old] = findConflicting(content, [...activeById.values()], ownerName);
+			if (old) {
+				contents.add(content);
+				return ask({
+					oldId: old.id,
+					oldContent: old.content,
+					newContent: content,
+					type: item.type,
+					importance,
+					origin,
+					source,
+					reason: "整理对话时发现，新说法和旧记忆相反",
+				});
+			}
+			const memory = await addMemory(dir, { content, type: item.type, source, importance, origin }, onChange);
 			addedIds.set(index, memory.id);
 			contents.add(content);
 			summary.added++;
@@ -192,32 +226,33 @@ async function applyExtraction(
 			const old = typeof item.id === "string" ? activeById.get(item.id) : undefined;
 			const content = safeContent(item.content);
 			if (!old || !content) return false;
-			const next = await addMemory(
-				dir,
-				{ content, type: old.type, source, importance: old.importance, origin: originOf(content) },
-				onChange,
-			);
 			const reason = typeof item.reason === "string" && item.reason.trim() ? item.reason : "对话提炼时更新";
-			await invalidateMemory(dir, old.id, { reason, replacedBy: next.id }, onChange);
-			activeById.delete(old.id);
 			contents.add(content);
-			summary.updated++;
-			return true;
+			return ask({
+				oldId: old.id,
+				oldContent: old.content,
+				newContent: content,
+				type: old.type,
+				importance: old.importance,
+				origin: originOf(content),
+				source,
+				reason,
+			});
 		});
 	}
 
 	for (const item of result.invalidate) {
 		await attempt(async () => {
-			if (!isRecord(item) || typeof item.id !== "string" || !activeById.has(item.id)) return false;
+			const old = isRecord(item) && typeof item.id === "string" ? activeById.get(item.id) : undefined;
+			if (!old || !isRecord(item)) return false;
 			const reason = typeof item.reason === "string" && item.reason.trim() ? item.reason : "对话提炼时作废";
-			await invalidateMemory(dir, item.id, { reason, replacedBy: resolveReplacement(item.replaced_by, addedIds) }, onChange);
-			activeById.delete(item.id);
-			summary.invalidated++;
-			return true;
+			const replacedBy = resolveReplacement(item.replaced_by, addedIds);
+			const replacement = replacedBy ? await readMemories(dir).then((all) => all.find((memory) => memory.id === replacedBy)) : undefined;
+			return ask({ oldId: old.id, oldContent: old.content, reason, replacedBy, replacedByContent: replacement?.content });
 		});
 	}
 
-	return { summary, files };
+	return { summary, files, conflicts };
 }
 
 // 模型用 add[0] 指代这次新增的第一条，这时它还没有编号。

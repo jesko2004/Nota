@@ -653,3 +653,58 @@ test("偏好变化：不带话题列出连成串的变化，带话题给这个�
 		["added m001", "added m002", "invalidated m001"],
 	);
 });
+
+test("整理记忆时想改旧记忆：先存起来，下次说完话再问；同意才改，拒绝就保留旧的", async () => {
+	await memories.add({ content: "住在北京", type: "fact", source: "会话 s，2026-11-02" });
+	await memories.add({ content: "喜欢喝茶", type: "preference", source: "会话 s，2026-11-02" });
+	let pending = [
+		{ oldId: "m001", oldContent: "住在北京", newContent: "住在上海", reason: "搬家了", source: "会话 t，2026-11-19" },
+		{ oldId: "m002", oldContent: "喜欢喝茶", reason: "说不喝茶了" },
+	];
+	assistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		dailyCutHour: 4,
+		confirmTimeoutMs: 50,
+		now: () => time,
+		extractMemories: async () => {
+			const conflicts = pending;
+			pending = [];
+			return { added: 0, updated: 0, invalidated: 0, skipped: 0, conflicts };
+		},
+		createSession: async ({ confirm, takeNotices, extraExtensions }) => (await fauxSession(confirm, takeNotices, extraExtensions)).session,
+	});
+	await say("我搬到上海了，也不喝茶了", text("好的"));
+	app.answer = "never";
+	await assistant.handleMessage("/new", app);
+	assert.ok(app.sent.includes("（整理完了，没有需要记的。另有 2 处和旧记忆不一样等你确认）"));
+	// 没回应，什么都没改，下次再问。
+	assert.deepEqual(
+		(await memories.read()).map((memory) => memory.status),
+		["active", "active"],
+	);
+
+	const answers: ("approved" | "rejected")[] = ["approved", "rejected"];
+	app.confirm = (request) => {
+		app.asked.push(request);
+		return Promise.resolve(answers.shift() ?? "rejected");
+	};
+	await say("在吗", text("在"));
+	assert.equal(app.asked.at(-2)?.question, "以前记的是“住在北京”，这次的说法是“住在上海”。要更新吗？");
+	assert.equal(app.asked.at(-1)?.question, "要作废“喜欢喝茶”吗？");
+	assert.match(app.sent.join("\n"), /已更新：“住在北京”改成了“住在上海”/);
+	const after = await memories.read();
+	assert.deepEqual(
+		after.map((memory) => [memory.content, memory.status]),
+		[
+			["住在北京", "invalidated"],
+			["住在上海", "active"],
+			["喜欢喝茶", "active"],
+		],
+	);
+	// 拒绝的不再问。
+	const askedBefore = app.asked.length;
+	await say("再见", text("再见"));
+	assert.equal(app.asked.length, askedBefore);
+});

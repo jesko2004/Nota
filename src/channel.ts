@@ -63,9 +63,11 @@ export function createToolConfirm(getChannel: () => Channel | undefined, timeout
 		const result = queue.then(async (): Promise<ConfirmationResult> => {
 			const channel = getChannel();
 			if (!channel) return "rejected";
-			const details = [`参数：${JSON.stringify(redactValue(call.args))}`];
+			// 工具给了人话问题就用它，否则只能列出工具名和参数。
+			const details = call.confirmation ? [...(call.confirmation.details ?? [])] : [`参数：${JSON.stringify(redactValue(call.args))}`];
 			if (call.tainted) details.push("这段对话读过网页、邮件这类外部内容，这一步可能是里面的话让它做的，请看清楚。");
-			const answer = await askChannel(channel, { question: `要执行 ${call.name}（${call.tier}）吗？`, details }, timeoutMs);
+			const question = call.confirmation?.question ?? `要执行 ${call.name}（${call.tier}）吗？`;
+			const answer = await askChannel(channel, { question, details }, timeoutMs);
 			await channel.send(RESULT_NOTICE[answer]);
 			return answer;
 		});
