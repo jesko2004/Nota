@@ -109,6 +109,7 @@ function renderFooter(parent, footer) {
 		item.className = "citation";
 		const label = document.createElement("span");
 		label.textContent = citation.label;
+		if (citation.origin) item.append(originMark(citation.origin));
 		item.append(label);
 		if (citation.memoryId) {
 			const button = document.createElement("button");
@@ -129,6 +130,17 @@ function renderFooter(parent, footer) {
 		box.append(item);
 	}
 	parent.append(box);
+}
+
+const ORIGIN_NAMES = { said: "亲口说", inferred: "助理推断", external: "来自网页" };
+
+/** 出处标记：实心点 = 亲口说，空心圈 = 推断，小方块 = 来自网页。记忆账本里也用它。 */
+function originMark(origin) {
+	const mark = document.createElement("span");
+	mark.className = `mark ${origin}`;
+	mark.title = ORIGIN_NAMES[origin] ?? "";
+	mark.setAttribute("aria-hidden", "true");
+	return mark;
 }
 
 // 只支持几种常见写法：段落、列表、代码块、加粗、行内代码。全部用 textContent 写入。
@@ -249,6 +261,7 @@ function closeConfirm(id) {
 function setStatus(text, bad = false) {
 	statusLine.textContent = text;
 	statusLine.classList.toggle("bad", bad);
+	statusLine.classList.toggle("live", connected && !bad);
 }
 
 function refreshStatus() {
@@ -271,7 +284,7 @@ function renderSnapshot(snapshot) {
 	if (log.childElementCount === 0) {
 		const empty = document.createElement("p");
 		empty.className = "empty";
-		empty.textContent = "说点什么吧。";
+		empty.textContent = "说点什么";
 		log.append(empty);
 	}
 }

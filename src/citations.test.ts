@@ -139,3 +139,22 @@ test("依据里写明出处：亲口说、来自网页、推断；早期没有�
 	assert.match(labels[2], /推断）$/);
 	assert.doesNotMatch(labels[3], /亲口说|来自网页|推断/);
 });
+
+test("依据写在句子末尾也收得下：正文里不留编号，逐字输出和一次输出结果一样", () => {
+	for (const size of [1, 3, 100]) {
+		const { shown, citations } = run("乌龙茶留到明天上午喝，那时候正合适。依据：m001", size);
+		assert.equal(shown, "乌龙茶留到明天上午喝，那时候正合适。");
+		assert.deepEqual(citations, ["m001"]);
+	}
+	const several = run("推荐乌龙茶。依据：m001, m002\n");
+	assert.equal(several.shown, "推荐乌龙茶。\n");
+	assert.deepEqual(several.citations, ["m001", "m002"]);
+});
+
+test("句中的“依”不一定是依据：依然、依据我的经验、依据后面还有话，都原样显示", () => {
+	for (const text of ["我依然推荐乌龙茶", "依据我的经验，乌龙茶好", "这是依据：我的经验", "依据：m001。另外再说一句"]) {
+		const { shown, citations } = run(`开头。${text}`);
+		assert.equal(shown, `开头。${text}`);
+		assert.deepEqual(citations, []);
+	}
+});

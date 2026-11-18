@@ -1,4 +1,4 @@
-import { openBrowser, pageUrl, printableUrl, readOrCreateToken } from "../channels/web/launch.ts";
+import { alreadyRunningNotice, openBrowser, pageUrl, printableUrl, readOrCreateToken } from "../channels/web/launch.ts";
 import { watchQuitKeys } from "../channels/web/quit-keys.ts";
 import { createWebChannel } from "../channels/web/server.ts";
 import { type Plugin, QUIT_NOTICE } from "./api.ts";
@@ -24,7 +24,7 @@ export const webPlugin: Plugin = {
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
 					// 已经开着一个了：打开那个就好。两个助理同时写记忆会撞编号，所以不再启动第二个。
-					console.log("助理已经在运行，直接打开网页。");
+					console.log(alreadyRunningNotice(port));
 					if (shouldOpenBrowser) openBrowser(pageUrl(host, port, token));
 					process.exit(0);
 				}

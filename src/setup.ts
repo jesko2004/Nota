@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { pickModel } from "./agent.ts";
 import type { AppBase } from "./bootstrap.ts";
-import { openBrowser, pageUrl, printableUrl, readOrCreateToken } from "./channels/web/launch.ts";
+import { alreadyRunningNotice, openBrowser, pageUrl, printableUrl, readOrCreateToken } from "./channels/web/launch.ts";
 import { createSetupServer, type SetupInput } from "./channels/web/setup.ts";
 import { git } from "./git.ts";
 import { findModelChoice, MODEL_CHOICES, providerOf } from "./models.ts";
@@ -37,7 +37,7 @@ export async function runSetup(base: AppBase, current: string): Promise<void> {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
 		// 和聊天页一样：已经开着一个就打开那个，不再启动第二个。
-		console.log("助理已经在运行，直接打开网页。");
+		console.log(alreadyRunningNotice(port));
 		if (shouldOpenBrowser) openBrowser(pageUrl(host, port, token));
 		process.exit(0);
 	}

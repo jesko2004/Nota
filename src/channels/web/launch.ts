@@ -30,6 +30,11 @@ export function printableUrl(host: string, port: number, token: string, tokenCon
 	return tokenConfigured ? `http://${linkHost(host)}:${port}/` : pageUrl(host, port, token);
 }
 
+/** 端口被占时说清楚：打开的是已经在运行的那个，可能是之前没关的窗口，数据也是它的。 */
+export function alreadyRunningNotice(port: number): string {
+	return `${port} 端口已经有一个助理在运行（可能是之前打开、没关掉的窗口），直接打开了那个，用的也是它的数据。要启动新的，先在那个窗口按 Ctrl+C 关掉，或者换一个端口。`;
+}
+
 export function openBrowser(url: string) {
 	const command =
 		process.platform === "win32"

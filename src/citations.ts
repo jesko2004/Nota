@@ -1,5 +1,5 @@
 import type { AgentMessage } from "./conversation.ts";
-import { originLabel } from "./memory/origin.ts";
+import { type OriginKind, originLabel } from "./memory/origin.ts";
 import type { Memory } from "./memory/store.ts";
 
 export interface CitationFilter {
@@ -13,6 +13,8 @@ export interface CitationFilter {
 
 const CITATION_LINE = /^[\s*_]*依据\s*[:：](.*)$/;
 const MAYBE_CITATION = /^[\s*_]*(依(据(\s*([:：].*)?)?)?)?$/;
+// 模型有时把依据写在句子末尾：“……正合适。依据：m001”。句中遇到“依”就先扣住，后面只跟编号才算依据。
+const MAYBE_INLINE_CITATION = /^依(据(\s*([:：][\s\w.,，、]*)?)?)?$/;
 // m001 是记忆，p.xxx 是画像，c20261107 是那天的旧对话。
 const CITATION_TOKEN = /^(m\d+|p\.[\w.]+|c\d{8})$/;
 
@@ -22,6 +24,17 @@ export function createCitationFilter(): CitationFilter {
 	let line = "";
 	let heldBlankLines = "";
 	let passingThrough = false;
+	// 句中扣住的“依据：……”。
+	let tail = "";
+
+	/** 一行结束或回复结束：扣住的部分是依据就收下，不是就原样放出去。 */
+	const finishTail = (): string => {
+		const tokens = citationTokens(tail);
+		const output = tokens ? "" : tail;
+		if (tokens) collected.push(...tokens);
+		tail = "";
+		return output;
+	};
 
 	const finishLine = (): string => {
 		const tokens = citationTokens(line);
@@ -43,9 +56,24 @@ export function createCitationFilter(): CitationFilter {
 		feed(delta) {
 			let output = "";
 			for (const char of delta) {
-				if (passingThrough) {
-					output += char;
-					if (char === "\n") passingThrough = false;
+				if (passingThrough && tail) {
+					if (char === "\n") {
+						output += `${finishTail()}\n`;
+						passingThrough = false;
+					} else {
+						tail += char;
+						if (!MAYBE_INLINE_CITATION.test(tail)) {
+							output += tail;
+							tail = "";
+						}
+					}
+				} else if (passingThrough) {
+					if (char === "依") {
+						tail = char;
+					} else {
+						output += char;
+						if (char === "\n") passingThrough = false;
+					}
 				} else if (char === "\n") {
 					output += finishLine();
 				} else {
@@ -62,6 +90,8 @@ export function createCitationFilter(): CitationFilter {
 		},
 		flush() {
 			passingThrough = false;
+			const tailOutput = finishTail();
+			if (tailOutput) return tailOutput;
 			const tokens = citationTokens(line);
 			const output = tokens || line.trim() === "" ? "" : heldBlankLines + line;
 			if (tokens) collected.push(...tokens);
@@ -95,6 +125,8 @@ export function shownMemoryIds(messages: AgentMessage[]): Set<string> {
 export interface Citation {
 	label: string;
 	memoryId?: string;
+	/** 记忆的出处，网页上画成出处标记。早期的记忆没有。 */
+	origin?: OriginKind;
 }
 
 /** 把编号换成人能看懂的依据。没见过或不存在的编号是模型编的，直接去掉。 */
@@ -113,7 +145,11 @@ export function resolveCitations(tokens: string[], memories: Memory[], shown: Se
 		}
 		const memory = memories.find((item) => item.id === token);
 		if (!memory || !shown.has(token)) continue;
-		citations.push({ label: describeMemory(memory), memoryId: memory.status === "active" ? memory.id : undefined });
+		citations.push({
+			label: describeMemory(memory),
+			memoryId: memory.status === "active" ? memory.id : undefined,
+			...(memory.origin ? { origin: memory.origin } : {}),
+		});
 	}
 	return citations;
 }

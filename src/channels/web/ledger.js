@@ -18,7 +18,8 @@ let ledgerFocus = null;
 let composerWasHidden = false;
 
 async function openLedger() {
-	composerWasHidden = composer.hidden;
+	// 账本已经开着时再点“记忆”只刷新。否则会把“输入框正被账本藏着”当成原样记下，关掉账本后输入框就回不来了。
+	if (ledgerPanel.hidden) composerWasHidden = composer.hidden;
 	log.hidden = true;
 	composer.hidden = true;
 	ledgerPanel.hidden = false;
@@ -85,7 +86,7 @@ function renderLedger() {
 	if (ledgerList.childElementCount === 0) {
 		const empty = document.createElement("p");
 		empty.className = "empty";
-		empty.textContent = keyword ? `没有和“${keyword}”有关的。` : "这里还是空的。";
+		empty.textContent = keyword ? `没有和“${keyword}”有关的` : "这里还是空的";
 		ledgerList.append(empty);
 	}
 }
@@ -124,7 +125,7 @@ function memoryCard(memory, active) {
 		if (memory.reason) meta.push(`原因：${memory.reason}`);
 		if (memory.replacedBy) meta.push(`由 ${memory.replacedBy} 取代`);
 	}
-	card.append(element("p", "ledger-meta", meta.join(" · ")));
+	card.append(metaLine(meta, memory.origin));
 
 	const actions = element("div", "ledger-actions");
 	actions.append(
@@ -195,7 +196,7 @@ async function loadTimeline(topic) {
 	}
 	if (topic) {
 		if (data.events.length === 0) {
-			ledgerList.append(element("p", "empty", `没有和“${topic}”有关的记忆。`));
+			ledgerList.append(element("p", "empty", `没有和“${topic}”有关的记忆`));
 			return;
 		}
 		const card = element("div", "ledger-item");
@@ -205,7 +206,7 @@ async function loadTimeline(topic) {
 	}
 	ledgerList.append(element("p", "ledger-hint", "在上面的搜索框输入一个话题，比如“茶”，看它从早到晚是怎么变的。"));
 	if (data.groups.length === 0) {
-		ledgerList.append(element("p", "empty", "还没有哪条偏好变过。"));
+		ledgerList.append(element("p", "empty", "还没有哪条偏好变过"));
 		return;
 	}
 	for (const group of data.groups) {
@@ -233,7 +234,7 @@ function timelineList(events) {
 			notes.push(`原因：${event.reason ?? "未说明"}`);
 			if (event.replacedBy) notes.push(`由 ${event.replacedBy} 取代`);
 		}
-		if (notes.length > 0) item.append(element("p", "ledger-meta", notes.join(" · ")));
+		if (notes.length > 0) item.append(metaLine(notes, event.action === "added" ? event.origin : undefined));
 		list.append(item);
 	}
 	return list;
@@ -287,6 +288,14 @@ function matches(text, keyword) {
 	return !keyword || text.toLowerCase().includes(keyword.toLowerCase());
 }
 
+/** 一行说明，有出处时前面带出处标记（originMark 在 page.js 里）。 */
+function metaLine(parts, origin) {
+	const line = element("p", "ledger-meta");
+	if (origin) line.append(originMark(origin));
+	line.append(element("span", "", parts.join(" · ")));
+	return line;
+}
+
 function hostOf(url) {
 	try {
 		return url ? `（${new URL(url).host}）` : "";
@@ -328,6 +337,12 @@ document.getElementById("open-ledger").addEventListener("click", () => {
 	void openLedger();
 });
 document.getElementById("close-ledger").addEventListener("click", closeLedger);
+// 账本开着时点“新对话”“撤回回答”这类按钮：先回到对话，才看得到结果。
+for (const commandButton of document.querySelectorAll("[data-command]")) {
+	commandButton.addEventListener("click", () => {
+		if (!ledgerPanel.hidden) closeLedger();
+	});
+}
 ledgerFilter.querySelector("button").addEventListener("click", () => {
 	ledgerFocus = null;
 	renderLedger();
