@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { addMemory, invalidateMemory, type NewMemory, readMemories } from "./store.ts";
+import { addMemory, confirmMemory, invalidateMemory, type NewMemory, readMemories, undoMemorySection } from "./store.ts";
 
 let dir: string;
 
@@ -30,8 +30,8 @@ test("写入后能原样读回", async () => {
 	const memory = await addMemory(dir, coriander);
 	const [read] = await readMemories(dir);
 	assert.deepEqual(
-		{ ...read, invalidatedAt: undefined, reason: undefined, replacedBy: undefined },
-		{ ...memory, invalidatedAt: undefined, reason: undefined, replacedBy: undefined },
+		{ ...read, invalidatedAt: undefined, reason: undefined, replacedBy: undefined, confirmedAt: undefined },
+		{ ...memory, invalidatedAt: undefined, reason: undefined, replacedBy: undefined, confirmedAt: undefined },
 	);
 });
 
@@ -164,4 +164,21 @@ test("写到一半崩溃留下的旧锁，超过 30 秒就不管它", async () =
 	await utimes(lock, old, old);
 	await addMemory(dir, coriander);
 	assert.equal((await readMemories(dir)).length, 1);
+});
+
+test("确认一条推断的记忆：记下确认日期，状态不变；不能确认两次；按意思撤销后回到待核实", async () => {
+	await addMemory(dir, { ...coriander, origin: { kind: "inferred" } });
+	const confirmed = await confirmMemory(dir, "m001");
+	assert.match(confirmed.confirmedAt ?? "", /^\d{4}-\d{2}-\d{2}$/);
+	const [read] = await readMemories(dir);
+	assert.equal(read.status, "active");
+	assert.equal(read.confirmedAt, confirmed.confirmedAt);
+	await assert.rejects(confirmMemory(dir, "m001"), /已经确认过了/);
+
+	await undoMemorySection(dir, { action: "confirmed", id: "m001", content: "不吃香菜" });
+	assert.equal((await readMemories(dir))[0].confirmedAt, undefined);
+	assert.doesNotMatch(await readFile(join(dir, "preference.md"), "utf8"), /confirmed_at/);
+
+	await invalidateMemory(dir, "m001", { reason: "不对" });
+	await assert.rejects(confirmMemory(dir, "m001"), /已经作废了/);
 });

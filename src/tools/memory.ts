@@ -79,7 +79,9 @@ export function createMemoryTools(memories: MemoryRepository, options: MemoryToo
 				replaced.push(`[${old.id}] ${old.content}`);
 			}
 			const note = replaced.length > 0 ? `，并作废了相反的旧记忆 ${replaced.join("、")}` : "";
-			return textResult(`已记住：${formatMemory(memory)}（${originLabel(origin.kind)}）${note}`);
+			// 推断的 formatMemory 已经写了“推断，待核实”。
+			const label = origin.kind === "inferred" ? "" : `（${originLabel(origin.kind)}）`;
+			return textResult(`已记住：${formatMemory(memory)}${label}${note}`);
 		},
 	});
 

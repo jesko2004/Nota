@@ -8,6 +8,7 @@ import {
 	type SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
+import { createIncognitoExtension } from "./extensions/incognito.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
@@ -30,6 +31,8 @@ export interface AssistantSessionOptions {
 	/** 取走要告诉模型的事，只说一次。 */
 	takeNotices?: () => string[];
 	extraExtensions?: ExtensionFactory[];
+	/** 不记模式：会改记忆的工具一律拦下。 */
+	incognito?: boolean;
 }
 
 /** 创建一个助理会话：私人助理提示词、带级别的工具和审计都在这里装好。聊天、实测和以后的渠道共用。 */
@@ -43,6 +46,8 @@ export async function createAssistantSession(options: AssistantSessionOptions) {
 		// AGENTS.md 是写给编程助手的项目规则，不属于私人助理。
 		noContextFiles: true,
 		extensionFactories: [
+			// 排在工具安全检查前面，先拦下就不会再弹确认。
+			...(options.incognito ? [createIncognitoExtension()] : []),
 			createAssistantPromptExtension({
 				profilePath: options.profilePath,
 				promptPath: options.promptPath,

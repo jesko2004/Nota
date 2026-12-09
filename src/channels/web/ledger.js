@@ -9,10 +9,10 @@ const ledgerFilter = document.getElementById("ledger-filter");
 const ledgerTabs = [...document.querySelectorAll("[data-tab]")];
 
 const TYPE_LABELS = { preference: "偏好", event: "事件", decision: "决定", fact: "事实", person: "人物" };
-const ACTION_LABELS = { added: "新增", invalidated: "作废", edited: "改写" };
+const ACTION_LABELS = { added: "新增", invalidated: "作废", edited: "改写", confirmed: "确认" };
 
 let ledgerData = { memories: [], entries: [] };
-let ledgerTab = "active";
+let ledgerTab = "about";
 // 点了某条记忆的“历史”：只看和它有关的修改。
 let ledgerFocus = null;
 let composerWasHidden = false;
@@ -48,8 +48,8 @@ async function loadLedger() {
 function renderLedger() {
 	const active = ledgerData.memories.filter((memory) => memory.status === "active");
 	const invalid = ledgerData.memories.filter((memory) => memory.status === "invalidated");
-	const counts = { active: active.length, changes: ledgerData.entries.length, invalid: invalid.length };
-	const names = { active: "现在记得的", timeline: "变化", changes: "修改记录", invalid: "已作废" };
+	const counts = { about: active.length, changes: ledgerData.entries.length, invalid: invalid.length };
+	const names = { about: "关于我", timeline: "变化", changes: "修改记录", invalid: "已作废" };
 	for (const tab of ledgerTabs) {
 		const name = tab.dataset.tab;
 		tab.textContent = counts[name] === undefined ? names[name] : `${names[name]}（${counts[name]}）`;
@@ -67,11 +67,13 @@ function renderLedger() {
 
 	const keyword = ledgerSearch.value.trim();
 	ledgerList.replaceChildren();
-	if (ledgerTab === "active")
-		renderMemories(
+	if (ledgerTab === "about") {
+		renderAbout(
 			active.filter((memory) => matches(memory.content, keyword)),
-			true,
+			keyword,
 		);
+		return;
+	}
 	if (ledgerTab === "invalid")
 		renderMemories(
 			invalid.filter((memory) => matches(memory.content, keyword)),
@@ -89,6 +91,55 @@ function renderLedger() {
 		empty.textContent = keyword ? `没有和“${keyword}”有关的` : "这里还是空的";
 		ledgerList.append(empty);
 	}
+}
+
+/** “关于我”：一页能读的个人档案。最上面是名字和基本信息，然后是待核实的推断，再按类型列出记得的事。 */
+function renderAbout(memories, keyword) {
+	if (!keyword) ledgerList.append(aboutHead(ledgerData.about ?? { name: "用户", fields: [] }));
+	const review = memories.filter(needsReviewOf);
+	if (review.length > 0) {
+		ledgerList.append(element("h3", "ledger-group", `待核实（${review.length}）`));
+		ledgerList.append(element("p", "ledger-hint", "这些是助理从对话里推断的，没听你亲口说过。对的点“对”，不对的点“不对”就作废。"));
+		for (const memory of review.reverse()) ledgerList.append(memoryCard(memory, true));
+	}
+	renderMemories(
+		memories.filter((memory) => !needsReviewOf(memory)),
+		true,
+	);
+	if (memories.length === 0) {
+		ledgerList.append(element("p", "empty", keyword ? `没有和“${keyword}”有关的` : "还没记住什么。聊聊天，或者直接说“记住……”。"));
+	}
+}
+
+function aboutHead(about) {
+	const head = element("div", "about-head");
+	head.append(element("p", "about-name", about.name));
+	if (about.fields.length > 0) {
+		const fields = element("dl", "about-fields");
+		for (const field of about.fields) fields.append(element("dt", "", field.label), element("dd", "", field.value));
+		head.append(fields);
+	}
+	// 出处标记的图例，只在这里说一次。
+	const legend = element("p", "ledger-legend");
+	for (const origin of ["said", "inferred", "confirmed", "external"]) {
+		const item = element("span", "");
+		item.append(originMark(origin), ORIGIN_NAMES[origin]);
+		legend.append(item);
+	}
+	head.append(legend);
+	return head;
+}
+
+function needsReviewOf(memory) {
+	return memory.status === "active" && memory.origin === "inferred" && !memory.confirmedAt;
+}
+
+/** 档案里读着顺：去掉开头的名字或“用户”，“小明的妈妈”这种不动。 */
+function displayContent(content) {
+	const name = ledgerData.about?.name;
+	const subjects = [name, "用户"].filter(Boolean).map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+	const stripped = content.replace(new RegExp(`^(${subjects.join("|")})(?!的)\\s*`), "");
+	return stripped || content;
 }
 
 function renderMemories(memories, active) {
@@ -110,24 +161,41 @@ function renderMemories(memories, active) {
 
 function memoryCard(memory, active) {
 	const card = element("div", "ledger-item");
-	card.append(element("p", "ledger-content", memory.content));
-	// 生效的按类型分了组，组名已经写了类型；已作废的没分组，才写出来。
-	const meta = active ? [memory.id] : [TYPE_LABELS[memory.type] ?? memory.type, memory.id];
+	const content = element("p", "ledger-content", active ? displayContent(memory.content) : memory.content);
+	card.append(content);
+	// 生效的按类型分了组，组名已经写了类型；已作废的没分组，才写出来。编号对人没用，不显示。
+	const meta = active ? [] : [TYPE_LABELS[memory.type] ?? memory.type];
 	const learned = dateOf(memory.source);
 	if (learned) meta.push(`${learned}记`);
-	if (memory.origin === "said") meta.push(memory.quote ? `亲口说：“${memory.quote}”` : "亲口说");
+	if (memory.origin === "said")
+		meta.push(memory.quote ? `亲口说：“${memory.quote}”` : memory.source.startsWith("“关于我”页") ? "你在这里改的" : "亲口说");
 	else if (memory.origin === "external") meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
-	else if (memory.origin === "inferred") meta.push("助理推断");
+	else if (memory.origin === "inferred")
+		meta.push(memory.confirmedAt ? `助理推断，你 ${dateOf(memory.confirmedAt) || memory.confirmedAt}确认过` : "助理推断，待核实");
 	// 早期的记忆没有出处，只能说那段对话读没读过网页。
 	else if (memory.source.includes("读过外部内容")) meta.push("那段对话读过网页等外部内容");
 	if (!active) {
 		if (memory.invalidatedAt) meta.push(`${dateOf(memory.invalidatedAt) || memory.invalidatedAt}作废`);
 		if (memory.reason) meta.push(`原因：${memory.reason}`);
-		if (memory.replacedBy) meta.push(`由 ${memory.replacedBy} 取代`);
+		if (memory.replacedBy) {
+			const by = ledgerData.memories.find((item) => item.id === memory.replacedBy && item.status === "active");
+			meta.push(by ? `由“${by.content}”取代` : `由 ${memory.replacedBy} 取代`);
+		}
 	}
-	card.append(metaLine(meta, memory.origin));
+	card.append(metaLine(meta, shownOriginOf(memory)));
 
 	const actions = element("div", "ledger-actions");
+	if (needsReviewOf(memory)) {
+		actions.append(
+			button("对", () => runAction("/memory/review", { id: memory.id, correct: true }), "approve"),
+			button("不对", () =>
+				confirmInline(actions, "这条作废？以后可以在修改记录里撤销。", () =>
+					runAction("/memory/review", { id: memory.id, correct: false }),
+				),
+			),
+		);
+	}
+	if (active) actions.append(button("改", () => startEdit(content, actions, memory)));
 	actions.append(
 		button("历史", () => {
 			ledgerFocus = { id: memory.id, content: memory.content };
@@ -229,7 +297,8 @@ function timelineList(events) {
 		if (event.action === "added") {
 			if (event.origin === "said") notes.push(event.quote ? `亲口说：“${event.quote}”` : "亲口说");
 			else if (event.origin === "external") notes.push("来自网页");
-			else if (event.origin === "inferred") notes.push("助理推断");
+			else if (event.origin === "inferred") notes.push("助理推断，待核实");
+			else if (event.origin === "confirmed") notes.push("助理推断，你确认过");
 		} else {
 			notes.push(`原因：${event.reason ?? "未说明"}`);
 			if (event.replacedBy) notes.push(`由 ${event.replacedBy} 取代`);
@@ -244,6 +313,41 @@ function whenOf(text) {
 	const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?$/);
 	if (!match) return text;
 	return `${Number(match[2])} 月 ${Number(match[3])} 日${match[4] ? ` ${match[4]}` : ""}`;
+}
+
+/** 就地改一条记忆：文字变成输入框，按钮换成“保存 / 取消”。保存后旧的作废，记下新的。 */
+function startEdit(content, actions, memory) {
+	const field = element("textarea", "ledger-edit");
+	field.value = memory.content;
+	field.rows = 2;
+	field.maxLength = 100;
+	field.setAttribute("aria-label", "改成");
+	const originalActions = [...actions.childNodes];
+	const cancel = () => {
+		field.replaceWith(content);
+		actions.replaceChildren(...originalActions);
+	};
+	const save = () => {
+		const text = field.value.trim();
+		if (!text || text === memory.content) return cancel();
+		for (const child of actions.querySelectorAll("button")) child.disabled = true;
+		void runAction("/memory/edit", { id: memory.id, content: text });
+	};
+	field.addEventListener("keydown", (event) => {
+		if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+			event.preventDefault();
+			save();
+		}
+		if (event.key === "Escape") cancel();
+	});
+	content.replaceWith(field);
+	actions.replaceChildren(
+		element("span", "ledger-question", "改好后保存，旧的会作废，可以撤销"),
+		button("保存", save, "approve"),
+		button("取消", cancel),
+	);
+	field.focus();
+	field.setSelectionRange(field.value.length, field.value.length);
 }
 
 /** 按钮换成“确定 / 取消”，不弹窗。 */
@@ -332,11 +436,30 @@ function button(label, onClick, className) {
 
 document.getElementById("open-ledger").addEventListener("click", () => {
 	ledgerFocus = null;
-	ledgerTab = "active";
+	ledgerTab = "about";
 	ledgerSearch.value = "";
 	void openLedger();
 });
 document.getElementById("close-ledger").addEventListener("click", closeLedger);
+// 导出：带着口令取回文档，在页面里存成文件，不经过地址栏。
+document.getElementById("export-ledger").addEventListener("click", async () => {
+	ledgerMessage.textContent = "";
+	try {
+		const response = await fetch("/export", { headers: { Authorization: `Bearer ${token}` } });
+		if (!response.ok) throw new Error(String(response.status));
+		const blob = new Blob([await response.text()], { type: "text/markdown;charset=utf-8" });
+		const link = element("a", "");
+		link.href = URL.createObjectURL(blob);
+		link.download = `记忆导出-${new Date().toLocaleDateString("sv")}.md`;
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+		ledgerMessage.textContent = `已导出 ${link.download}，在浏览器的下载里。`;
+	} catch {
+		ledgerMessage.textContent = "导出没成功，请检查连接。";
+	}
+});
 // 账本开着时点“新对话”“撤回回答”这类按钮：先回到对话，才看得到结果。
 for (const commandButton of document.querySelectorAll("[data-command]")) {
 	commandButton.addEventListener("click", () => {
@@ -355,4 +478,9 @@ for (const tab of ledgerTabs) {
 		if (ledgerTab !== "changes") ledgerFocus = null;
 		renderLedger();
 	});
+}
+
+/** 推断的记忆分成“待核实”和“你确认过”，标记不一样。 */
+function shownOriginOf(memory) {
+	return memory.origin === "inferred" && memory.confirmedAt ? "confirmed" : memory.origin;
 }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { Assistant } from "../../assistant.ts";
-import type { Channel, ConfirmRequest, ReplyFooter } from "../../channel.ts";
+import { answerFromText, type Channel, type ConfirmRequest, type ReplyFooter } from "../../channel.ts";
 import { APP_ASSETS, hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
 
 export interface WebChannelOptions {
@@ -23,15 +23,17 @@ export interface WebChannel extends Channel {
 	close(): Promise<void>;
 }
 
-type HistoryEntry =
+// incognito：不记模式下说的，关掉时从页面上清掉。
+type HistoryEntry = (
 	| { kind: "user"; text: string }
 	| { kind: "assistant"; text: string; footer?: ReplyFooter }
-	| { kind: "notice"; text: string };
+	| { kind: "notice"; text: string }
+) & { incognito?: true };
 
 interface PendingConfirm {
 	id: string;
 	request: ConfirmRequest;
-	resolve: (answer: "approved" | "rejected") => void;
+	resolve: (answer: "approved" | "rejected" | "dismissed") => void;
 }
 
 const PUBLIC_FILES: Record<string, { file: string; type: string }> = {
@@ -51,8 +53,13 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 	const clients = new Set<ServerResponse>();
 	const confirms = new Map<string, PendingConfirm>();
 	let currentReply: string | undefined;
+	// 正在回答时页面显示“停止”按钮。
+	let answering = false;
+	let incognito = options.assistant.isIncognito();
 	// 一次处理一句话，后来的排队。
 	let queue: Promise<unknown> = Promise.resolve();
+	// 还在排队、没开始处理的操作数。
+	let waiting = 0;
 	let server: Server | undefined;
 	let keepalive: NodeJS.Timeout | undefined;
 	let actualPort = options.port;
@@ -63,14 +70,20 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 	};
 
 	const remember = (entry: HistoryEntry) => {
-		history.push(entry);
+		history.push(incognito ? { ...entry, incognito: true } : entry);
 		if (history.length > HISTORY_LIMIT) history.shift();
 	};
 
 	const enqueue = (task: () => Promise<void>) => {
-		queue = queue.then(task).catch((error) => {
-			console.warn(`[网页] 处理失败：${error instanceof Error ? error.message : String(error)}`);
-		});
+		waiting++;
+		queue = queue
+			.then(() => {
+				waiting--;
+				return task();
+			})
+			.catch((error) => {
+				console.warn(`[网页] 处理失败：${error instanceof Error ? error.message : String(error)}`);
+			});
 		return queue;
 	};
 
@@ -78,6 +91,8 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		beginReply() {
 			currentReply = "";
 			let started = false;
+			answering = true;
+			broadcast({ type: "answering", answering });
 			return {
 				write(text) {
 					if (!text) return;
@@ -89,6 +104,8 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 				async end(footer) {
 					const text = currentReply ?? "";
 					currentReply = undefined;
+					answering = false;
+					broadcast({ type: "answering", answering });
 					if (!started) return;
 					remember({ kind: "assistant", text, footer });
 					broadcast({ type: "reply-end", footer });
@@ -102,9 +119,11 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		},
 
 		confirm(request, signal) {
+			// 用户还有话或指令在排队，说明已经接着做别的了：不再冒出新问题挡住它们，算没回答。
+			if (waiting > 0) return Promise.resolve("dismissed");
 			return new Promise((resolve) => {
 				const id = randomUUID();
-				const finish = (answer: "approved" | "rejected") => {
+				const finish = (answer: "approved" | "rejected" | "dismissed") => {
 					confirms.delete(id);
 					broadcast({ type: "confirm-closed", id });
 					resolve(answer);
@@ -172,6 +191,11 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			const topic = (new URL(req.url ?? "/", "http://localhost").searchParams.get("topic") ?? "").slice(0, 100);
 			return respond(res, 200, await options.assistant.timeline(topic));
 		}
+		if (req.method === "GET" && path === "/export") {
+			res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(await options.assistant.exportMemories());
+			return;
+		}
 
 		if (req.method === "POST") {
 			if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
@@ -182,6 +206,9 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			if (path === "/message") return handleMessage(res, body);
 			if (path === "/confirm") return handleConfirm(res, body);
 			if (path === "/forget") return handleForget(res, body);
+			// 不排队：回答正在进行，排队就要等它写完才停。
+			if (path === "/stop") return respond(res, 200, { stopped: await options.assistant.stop() });
+			if (path === "/incognito") return handleIncognito(res, body);
 			if (path === "/ledger/undo") {
 				if (typeof body.sha !== "string" || !/^[0-9a-f]{40}$/.test(body.sha)) return respond(res, 400, { error: "修改编号不对" });
 				const sha = body.sha;
@@ -192,22 +219,71 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 				const id = body.id;
 				return handleLedgerAction(res, () => options.assistant.invalidateMemory(id));
 			}
+			if (path === "/memory/edit") {
+				if (typeof body.id !== "string" || !/^m\d+$/.test(body.id)) return respond(res, 400, { error: "记忆编号不对" });
+				if (typeof body.content !== "string" || body.content.length > 500) return respond(res, 400, { error: "内容不对" });
+				const { id, content } = body as { id: string; content: string };
+				return handleLedgerAction(res, () => options.assistant.editMemory(id, content));
+			}
+			if (path === "/memory/review") {
+				if (typeof body.id !== "string" || !/^m\d+$/.test(body.id)) return respond(res, 400, { error: "记忆编号不对" });
+				if (typeof body.correct !== "boolean") return respond(res, 400, { error: "内容不对" });
+				const { id, correct } = body as { id: string; correct: boolean };
+				return handleLedgerAction(res, () => options.assistant.reviewMemory(id, correct));
+			}
 		}
 		respond(res, 404, { error: "没有这个接口" });
 	};
 
+	const snapshot = () => ({
+		type: "snapshot",
+		history,
+		currentReply,
+		answering,
+		incognito,
+		confirms: [...confirms.values()].map(({ id, request }) => ({ id, request })),
+	});
+
 	const openEventStream = (res: ServerResponse) => {
 		res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "X-Accel-Buffering": "no" });
 		// 刷新页面或断线重连后，把已有的内容补上。
-		const snapshot = {
-			type: "snapshot",
-			history,
-			currentReply,
-			confirms: [...confirms.values()].map(({ id, request }) => ({ id, request })),
-		};
-		res.write(`${JSON.stringify(snapshot)}\n`);
+		res.write(`${JSON.stringify(snapshot())}\n`);
 		clients.add(res);
 		res.on("close", () => clients.delete(res));
+	};
+
+	/**
+	 * 用户没回答问题就接着做别的：问题收起，算没回答。
+	 * 不收起的话，后面的话、指令和开关都会排在这个问题后面干等，看起来像点了没反应。
+	 */
+	const dismissConfirms = () => {
+		for (const confirm of [...confirms.values()]) confirm.resolve("dismissed");
+	};
+
+	// 开关不记模式。排队做：正在回答时要等这句答完，换会话不能打断它。
+	const handleIncognito = (res: ServerResponse, body: Record<string, unknown>) => {
+		if (typeof body.on !== "boolean") return respond(res, 400, { error: "内容不对" });
+		const on = body.on;
+		dismissConfirms();
+		respond(res, 202, { ok: true });
+		void enqueue(async () => {
+			broadcast({ type: "busy", busy: true });
+			try {
+				if (on) {
+					await options.assistant.setIncognito(true, channel);
+					incognito = true;
+				} else if (incognito) {
+					// 先从页面上清掉不记模式下说的，再关：关掉时的提示要留在页面上。
+					incognito = false;
+					for (let i = history.length - 1; i >= 0; i--) if (history[i].incognito) history.splice(i, 1);
+					broadcast(snapshot());
+					await options.assistant.setIncognito(false, channel);
+				}
+			} finally {
+				broadcast({ type: "incognito", on: incognito });
+				broadcast({ type: "busy", busy: false });
+			}
+		});
 	};
 
 	const handleMessage = (res: ServerResponse, body: Record<string, unknown>) => {
@@ -216,6 +292,14 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		remember({ kind: "user", text });
 		broadcast({ type: "user", text });
 		respond(res, 202, { ok: true });
+		// 有问题在等回答时，打“同意”“拒绝”这类短回答就是回答它，键盘就能完成。别的话照常处理，问题收起。
+		const [waiting] = confirms.values();
+		const answer = waiting && answerFromText(text, waiting.request.labels);
+		if (waiting && answer) {
+			waiting.resolve(answer);
+			return;
+		}
+		dismissConfirms();
 		void enqueue(async () => {
 			broadcast({ type: "busy", busy: true });
 			try {
@@ -235,6 +319,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 
 	// 账本页面上已经问过用户了，这里直接做。结果也记进对话，回到聊天时能看到。
 	const handleLedgerAction = async (res: ServerResponse, action: () => Promise<string>) => {
+		dismissConfirms();
 		try {
 			const message = await action();
 			await channel.send(`（记忆账本）${message}`);
@@ -247,6 +332,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 	const handleForget = (res: ServerResponse, body: Record<string, unknown>) => {
 		if (typeof body.id !== "string" || !/^m\d+$/.test(body.id)) return respond(res, 400, { error: "记忆编号不对" });
 		const id = body.id;
+		dismissConfirms();
 		respond(res, 202, { ok: true });
 		void enqueue(() => options.assistant.forgetMemory(id, channel));
 	};

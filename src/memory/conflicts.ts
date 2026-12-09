@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { ConfirmRequest } from "../channel.ts";
 import type { Origin } from "./origin.ts";
 import type { MemoryRepository } from "./repository.ts";
 import type { Memory, MemoryType } from "./store.ts";
@@ -9,8 +10,11 @@ import type { Memory, MemoryType } from "./store.ts";
  * 对话结束时的整理不再直接改旧记忆，先存在这里，等你下次说话时一条条问。
  */
 export interface PendingConflict {
-	/** 哪一类：重复、过期是记忆整理找出的，没有就是新旧说法不一样。 */
-	kind?: "duplicate" | "expired";
+	/**
+	 * 哪一类：重复、过期是记忆整理找出的，没有就是新旧说法不一样。
+	 * verify 是问用户一条推断的记忆对不对：对就算确认过，不对就作废。
+	 */
+	kind?: "duplicate" | "expired" | "verify";
 	oldId: string;
 	oldContent: string;
 	reason: string;
@@ -56,7 +60,14 @@ export function findConflicting(content: string, active: Memory[], ownerName = "
 }
 
 /** 给用户的问题和补充说明。 */
-export function describeConflict(conflict: PendingConflict): { question: string; details: string[] } {
+export function describeConflict(conflict: PendingConflict): ConfirmRequest {
+	if (conflict.kind === "verify") {
+		return {
+			question: `“${conflict.oldContent}”是我推断出来的，没听你亲口说过。对吗？`,
+			details: ["对：以后算你确认过。不对：这条作废，可以在“记忆”账本里撤销"],
+			labels: { approve: "对", reject: "不对" },
+		};
+	}
 	if (conflict.kind === "duplicate") {
 		return {
 			question: `“${conflict.oldContent}”和“${conflict.replacedByContent ?? ""}”说的是一回事，要只留下后面这条吗？`,

@@ -22,7 +22,7 @@ export interface ToolConfirmation {
 	details?: string[];
 }
 
-export type ToolDecision = "自动放行" | "你同意" | "你拒绝" | "规则拦截" | "超时";
+export type ToolDecision = "自动放行" | "你同意" | "你拒绝" | "规则拦截" | "超时" | "没回答";
 
 export interface ToolCallRequest {
 	name: string;
@@ -34,7 +34,8 @@ export interface ToolCallRequest {
 	confirmation?: ToolConfirmation;
 }
 
-export type ConfirmationResult = "approved" | "rejected" | "timeout";
+/** dismissed：用户没回答就去做别的了（说了别的话、发了别的指令）。 */
+export type ConfirmationResult = "approved" | "rejected" | "timeout" | "dismissed";
 export type ConfirmToolCall = (call: ToolCallRequest) => Promise<ConfirmationResult>;
 
 export interface ToolCallVerdict {
@@ -79,6 +80,7 @@ async function confirmToolCall(call: ToolCallRequest, confirm?: ConfirmToolCall)
 		const result = await confirm(call);
 		if (result === "approved") return { decision: "你同意" };
 		if (result === "timeout") return { decision: "超时", blockReason: "用户没有及时回应，视为拒绝，没有执行。" };
+		if (result === "dismissed") return { decision: "没回答", blockReason: "用户没有回答就接着说别的了，视为拒绝，没有执行。" };
 		return { decision: "你拒绝", blockReason: "用户没有同意，没有执行。" };
 	} catch {
 		return { decision: "规则拦截", blockReason: "确认过程出错，没有执行。" };

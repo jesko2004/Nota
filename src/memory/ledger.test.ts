@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { git } from "../git.ts";
 import { ensureDataRepo } from "../init-data.ts";
-import { findLastMemoryChange, undoMemoryChange } from "./history.ts";
+import { describeMemoryChange, findLastMemoryChange, undoMemoryChange } from "./history.ts";
 import { parseItems, readLedger, undoLedgerEntry } from "./ledger.ts";
 import { createMemoryRepository } from "./repository.ts";
 
@@ -145,4 +145,28 @@ test("按意思撤销前先检查：那条记忆后来又被改过，就不动�
 	// 账本页面是旧的，又点了一次。
 	await assert.rejects(undoLedgerEntry(memoriesDir, { ...invalidation, undoable: true }), /后来又被改过|撤销不了/);
 	assert.equal((await memories.read())[0].status, "active");
+});
+
+test("确认推断的记忆也在账本里，能撤销，撤销后回到待核实", async () => {
+	const memories = createMemoryRepository(memoriesDir);
+	await memories.add({ content: "工作压力大", type: "fact", source: "会话 s，2026-11-02", origin: { kind: "inferred" } });
+	await memories.add({ content: "喜欢喝茶", type: "fact", source: "会话 s，2026-11-02" });
+	await memories.confirm("m001");
+	const [entry] = await readLedger(memoriesDir);
+	assert.equal(entry.title, "确认 m001 「工作压力大」，用户说这条推断是对的");
+	assert.deepEqual(entry.items, [{ action: "confirmed", id: "m001", content: "工作压力大" }]);
+
+	await undoLedgerEntry(memoriesDir, entry);
+	const [first, second] = await memories.read();
+	assert.equal(first.confirmedAt, undefined);
+	assert.equal(second.content, "喜欢喝茶");
+	assert.equal((await readLedger(memoriesDir))[1].reverted, true);
+});
+
+test("修改的说法去掉来源，来源里套着括号也去得干净", () => {
+	assert.equal(
+		describeMemoryChange("memory: 新增 m006 「明前茶最贵」（来自会话 s4，2026-11-12（读过外部内容））"),
+		"新增 m006 「明前茶最贵」",
+	);
+	assert.equal(describeMemoryChange("memory: 新增 m001 「不吃香菜」（来自会话 s1，2026-11-02）"), "新增 m001 「不吃香菜」");
 });

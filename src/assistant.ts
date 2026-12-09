@@ -5,8 +5,10 @@ import { createCitationFilter, formatCitations, resolveCitations, shownMemoryIds
 import { runCommand } from "./commands.ts";
 import { type CutReason, createConversation } from "./conversation.ts";
 import { createExtractBeforeCompactExtension } from "./extensions/extract-before-compact.ts";
+import { INCOGNITO_NOTICE } from "./extensions/incognito.ts";
 import { unbackedClaims } from "./honesty.ts";
 import { findLastTurn } from "./last-turn.ts";
+import { type AboutProfile, readAboutProfile } from "./memory/about.ts";
 import {
 	applyConflict,
 	DECLINED_CONFLICTS_FILE,
@@ -19,9 +21,11 @@ import {
 	savePendingConflicts,
 	takePendingConflicts,
 } from "./memory/conflicts.ts";
+import { formatExport } from "./memory/export.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
+import { needsReview } from "./memory/origin.ts";
 import {
 	applyProfileChange,
 	currentProfileValue,
@@ -33,15 +37,19 @@ import type { MemoryRepository } from "./memory/repository.ts";
 import type { Memory } from "./memory/store.ts";
 import { changedGroups, type TimelineEvent, type TimelineGroup, topicTimeline } from "./memory/timeline.ts";
 import { explainFailure } from "./model-errors.ts";
+import { scrubText } from "./security/audit.ts";
 import type { ConfirmToolCall } from "./security/tiers.ts";
 import { addUsage, emptyUsage, formatUsd, readDailyUsage, recordUsage, type TokenUsage, usageReport } from "./usage.ts";
 
 const QUESTION_PREVIEW_LENGTH = 30;
+const MAX_EDIT_LENGTH = 100;
 
 export interface SessionHooks {
 	confirm: ConfirmToolCall;
 	takeNotices: () => string[];
 	extraExtensions: ExtensionFactory[];
+	/** 不记模式的会话：只放在内存里，会改记忆的工具一律拦下。 */
+	incognito: boolean;
 }
 
 export interface AssistantOptions {
@@ -67,16 +75,31 @@ export interface AssistantOptions {
 export interface Assistant {
 	/** 处理用户的一句话，回复发回 channel。渠道收到消息后调用它。 */
 	handleMessage(text: string, channel: Channel): Promise<void>;
+	/** 停止正在写的回答，正在问的问题也收起。没有在回答时返回 false。 */
+	stop(): Promise<boolean>;
+	/**
+	 * 开关不记模式。打开时先把之前的对话照常整理进记忆，之后的对话不进记忆、不存聊天记录；
+	 * 关掉时不记模式的那段整个丢弃。结果发回 channel。
+	 */
+	setIncognito(on: boolean, channel: Channel): Promise<void>;
+	/** 不记模式是不是开着。 */
+	isIncognito(): boolean;
 	/** 作废一条记忆，用于渠道上的“作废”按钮。结果发回 channel。 */
 	forgetMemory(id: string, channel: Channel): Promise<void>;
-	/** 记忆账本：全部记忆（包括已作废的）和修改记录。 */
-	ledger(): Promise<{ memories: Memory[]; entries: LedgerEntry[] }>;
+	/** 记忆账本：全部记忆（包括已作废的）、修改记录，和“关于我”页最上面的基本信息。 */
+	ledger(): Promise<{ memories: Memory[]; entries: LedgerEntry[]; about?: AboutProfile }>;
 	/** 偏好变化：带话题时是这个话题从早到晚的变化；不带时是最近有过变化的几串。 */
 	timeline(topic?: string): Promise<{ events?: TimelineEvent[]; groups?: TimelineGroup[] }>;
 	/** 在账本里撤销某一次修改。返回要告诉用户的话；撤销不了时抛错说明原因。 */
 	undoChange(sha: string): Promise<string>;
 	/** 在账本里作废一条记忆。页面上已经问过用户，这里不再问。 */
 	invalidateMemory(id: string): Promise<string>;
+	/** 用户在“关于我”里改了一条记忆：记下新的写法，旧的作废并写明被它取代。返回要告诉用户的话。 */
+	editMemory(id: string, content: string): Promise<string>;
+	/** 用户说一条推断的记忆对不对：对就算确认过，不对就作废。 */
+	reviewMemory(id: string, correct: boolean): Promise<string>;
+	/** 把记忆导出成一份人能读的 Markdown。 */
+	exportMemories(): Promise<string>;
 	/** 排队执行一件事，不和对话同时进行。比如备份不能和正在写记忆的提炼同时跑。 */
 	exclusive<T>(task: () => Promise<T>): Promise<T>;
 	/** 结束当前对话并收尾。 */
@@ -96,7 +119,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	const turnRecords = new Map<string, { from?: string; to?: string }>();
 	// 这一轮的用量：一轮可能调用模型好几次。
 	// 这一轮说了什么、哪些工具真的成功了，用来核对“说记下了却没记”。
-	let turn: { usage: TokenUsage; tools: string[]; succeeded: string[]; text: string; model?: string; error?: string } | undefined;
+	// stop 是这一轮的停止开关，用户点了停止就触发。
+	let turn:
+		| { usage: TokenUsage; tools: string[]; succeeded: string[]; text: string; model?: string; error?: string; stop: AbortController }
+		| undefined;
 	const now = () => options.now?.() ?? Date.now();
 	const budget = options.dailyBudgetUsd ?? 0;
 	const pendingProfileFile = join(options.logsDir, "profile-suggestions.json");
@@ -106,8 +132,14 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	// /undo 只改记忆文件，这段对话的上下文里还留着原话，模型和结束时的提炼都不知道它不算数了，所以要告诉它们。
 	let undoneInConversation: string[] = [];
 	let undoNotices: string[] = [];
+	// 用户没回答问题就去做别的了：这段对话里先不再问待确认的事，下段对话再问。
+	let holdQuestions = false;
 
-	const askToolCall = createToolConfirm(() => activeChannel, options.confirmTimeoutMs);
+	const askToolCall = createToolConfirm(
+		() => activeChannel,
+		options.confirmTimeoutMs,
+		() => turn?.stop.signal,
+	);
 	const hooks: SessionHooks = {
 		// 用户拒绝写入的内容，对话结束整理记忆时也不能再写进去，否则拒绝等于没拒绝。
 		confirm: async (call) => {
@@ -124,10 +156,23 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		extraExtensions: [
 			createExtractBeforeCompactExtension((messages, sessionId) => extractMemories(messages, sessionId, undoneInConversation)),
 		],
+		incognito: false,
 	};
+	// 不记模式的会话：压缩前不提炼，每轮提醒模型记不下。
+	const incognitoHooks: SessionHooks = {
+		...hooks,
+		takeNotices: () => [INCOGNITO_NOTICE, ...hooks.takeNotices()],
+		extraExtensions: [],
+		incognito: true,
+	};
+	// 用户想要的模式。开关时换一个新会话，新会话按它来建。
+	let incognitoWanted = false;
+	const incognitoSessions = new Set<string>();
 
 	const createSession = async () => {
-		const session = await options.createSession(hooks);
+		const incognito = incognitoWanted;
+		const session = await options.createSession(incognito ? incognitoHooks : hooks);
+		if (incognito) incognitoSessions.add(session.sessionId);
 		session.subscribe((event) => {
 			if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
 				reply?.write(citationFilter.feed(event.assistantMessageEvent.delta));
@@ -155,6 +200,15 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	const onSessionEnd = async (messages: Parameters<ExtractMemories>[0], reason: CutReason, sessionId: string) => {
+		// 不记模式的对话不提炼，直接丢掉。
+		if (incognitoSessions.delete(sessionId)) {
+			undoneInConversation = [];
+			holdQuestions = false;
+			undoNotices = [];
+			if (reason === "daily") await activeChannel?.send("（到了每日切分时间，已开始新对话。不记模式还开着，刚才那段没有记。）");
+			else if (reason === "manual") await activeChannel?.send("（不记模式的这段对话已丢弃，没有记进记忆。）");
+			return undefined;
+		}
 		// 每日切分在后台发生，整理完说一句就够；手动切分和退出时用户在等，先说一声。
 		if (reason !== "daily") await activeChannel?.send("（正在整理这段对话的记忆……）");
 		const summary = await extractMemories(messages, sessionId, undoneInConversation);
@@ -168,6 +222,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			);
 		}
 		undoneInConversation = [];
+		holdQuestions = false;
 		undoNotices = [];
 		if (reason === "daily") {
 			await activeChannel?.send(`（到了每日切分时间，已开始新对话。${summary ? describeExtraction(summary) : ""}）`);
@@ -232,6 +287,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			text: "",
 			model: undefined as string | undefined,
 			error: undefined as string | undefined,
+			stop: new AbortController(),
 		};
 		turn = stats;
 		const startedAt = Date.now();
@@ -239,12 +295,15 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		try {
 			await conversation.send(text);
 			reply = undefined;
-			if (stats.error) await channel.send(`模型调用失败：${explainFailure(stats.error)}。发 /status 可以看用的是哪个模型。`);
+			const stopped = stats.stop.signal.aborted;
+			if (stats.error && !stopped) await channel.send(`模型调用失败：${explainFailure(stats.error)}。发 /status 可以看用的是哪个模型。`);
 			const footer = await replyFooter();
 			const last = currentSession && findLastTurn(currentSession);
 			if (last) turnRecords.set(last.userEntryId, { from, to: await memoryHead(memoriesDir) });
 			await current.end(footer);
-			for (const warning of unbackedClaims(stats.text, stats.succeeded)) await channel.send(warning);
+			// 停下来的回答本来就没说完，不核对“说记下了却没记”。
+			if (stopped) await channel.send("（已停止）");
+			else for (const warning of unbackedClaims(stats.text, stats.succeeded)) await channel.send(warning);
 		} catch (error) {
 			reply = undefined;
 			stats.error = error instanceof Error ? error.message : String(error);
@@ -277,13 +336,20 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	/** 作废一条记忆，并让这段对话和结束时的提炼都知道它不算数了。 */
-	const voidMemory = async (id: string, reason: string) => {
-		const memory = await conversation.exclusive(() => memories.invalidate(id, { reason }));
+	const voidMemory = async (id: string, reason: string, replacedBy?: string) => {
+		const memory = await conversation.exclusive(() => memories.invalidate(id, { reason, replacedBy }));
 		undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
 		undoNotices.push(
 			`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
 		);
 		return memory;
+	};
+
+	/** 用户说一条推断的记忆对不对：对就算确认过，不对就作废。返回要告诉用户的话。 */
+	const reviewInferred = async (id: string, correct: boolean): Promise<string> => {
+		if (!correct) return `已作废：${(await voidMemory(id, "用户说这条推断不对")).content}`;
+		const memory = await conversation.exclusive(() => memories.confirm(id));
+		return `“${memory.content}”算你确认过了`;
 	};
 
 	/**
@@ -315,11 +381,24 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 
 	/** 整理记忆时想改旧记忆的地方，一项项问用户。同意才改；拒绝就保留旧的；没回应的下次再问。 */
 	const offerConflicts = async (channel: Channel) => {
+		if (holdQuestions) return;
 		const pending = await takePendingConflicts(pendingConflictFile);
 		const later: PendingConflict[] = [];
-		for (const conflict of pending) {
+		for (const [index, conflict] of pending.entries()) {
 			const answer = await askChannel(channel, describeConflict(conflict), options.confirmTimeoutMs);
-			if (answer === "timeout") later.push(conflict);
+			// 没等到回答：剩下的留到下次。用户是主动去做别的了，这段对话里就先不再问，免得每说一句就冒出来。
+			if (answer === "timeout" || answer === "dismissed") {
+				later.push(...pending.slice(index));
+				if (answer === "dismissed") holdQuestions = true;
+				break;
+			}
+			// 推断的记忆对不对：两个回答都要照做，不对就作废。
+			if (conflict.kind === "verify") {
+				const current = (await memories.read()).find((memory) => memory.id === conflict.oldId && memory.content === conflict.oldContent);
+				if (!current || !needsReview(current)) continue;
+				await channel.send(`${await reviewInferred(current.id, answer === "approved")}。点错了可以在“记忆”账本里撤销。`);
+				continue;
+			}
 			// 拒绝过的记下来，整理记忆时不再问同一件事。
 			if (answer === "rejected") await recordDeclined(declinedConflictFile, conflict);
 			if (answer !== "approved") continue;
@@ -332,10 +411,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	/** 一项项问用户要不要改画像。没回应的留到下次再问，拒绝的就不再问。 */
 	const offerProfileChanges = async (channel: Channel) => {
 		const profilePath = options.profilePath;
-		if (!profilePath) return;
+		if (!profilePath || holdQuestions) return;
 		const pending = await takePendingSuggestions(pendingProfileFile);
 		const later = [];
-		for (const suggestion of pending) {
+		for (const [index, suggestion] of pending.entries()) {
 			const current = await currentProfileValue(profilePath, suggestion.path).catch(() => undefined);
 			// 已经是这个值，或者这一项不是文字（比如列表），就不问了。
 			if (current === undefined || current === suggestion.value) continue;
@@ -346,7 +425,11 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				{ question: `要把画像里的“${label}”改成“${suggestion.value}”吗？`, details },
 				options.confirmTimeoutMs,
 			);
-			if (answer === "timeout") later.push(suggestion);
+			if (answer === "timeout" || answer === "dismissed") {
+				later.push(...pending.slice(index));
+				if (answer === "dismissed") holdQuestions = true;
+				break;
+			}
 			if (answer !== "approved") continue;
 			await conversation.exclusive(() => applyProfileChange(profilePath, suggestion));
 			await channel.send(`已更新画像：${label}改为“${suggestion.value}”。不对的话发 /undo。`);
@@ -378,6 +461,23 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 				await channel.send(`出错了：${error instanceof Error ? error.message : String(error)}`);
 			}
 		},
+		async setIncognito(on, channel) {
+			activeChannel = channel;
+			if (on === incognitoWanted) return;
+			incognitoWanted = on;
+			// 换一个新会话：之前那段照常整理（不记模式的那段直接丢弃），新会话按新的模式建。
+			await conversation.cut("manual", true);
+			if (on) await channel.send("（不记模式已打开：接下来的对话不进记忆，也不存聊天记录。关掉时整段丢弃。）");
+			else await channel.send("（不记模式已关掉，之后的对话照常记。）");
+		},
+		isIncognito: () => incognitoWanted,
+		async stop() {
+			const current = turn;
+			if (!current || current.stop.signal.aborted) return false;
+			current.stop.abort();
+			await currentSession?.abort();
+			return true;
+		},
 		async forgetMemory(id, channel) {
 			activeChannel = channel;
 			try {
@@ -396,8 +496,8 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			}
 		},
 		async ledger() {
-			const [all, entries] = await Promise.all([memories.read(), readLedger(memoriesDir)]);
-			return { memories: all, entries };
+			const [all, entries, about] = await Promise.all([memories.read(), readLedger(memoriesDir), readAboutProfile(options.profilePath)]);
+			return { memories: all, entries, about };
 		},
 		async timeline(topic) {
 			const [all, entries] = await Promise.all([memories.read(), readLedger(memoriesDir)]);
@@ -419,6 +519,40 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		async invalidateMemory(id) {
 			const memory = await voidMemory(id, "用户在记忆账本里作废");
 			return `已作废：${memory.content}`;
+		},
+		async editMemory(id, raw) {
+			const content = raw.replace(/\s+/g, " ").trim();
+			if (!content) throw new Error("内容是空的");
+			if (content.length > MAX_EDIT_LENGTH) throw new Error(`太长了，一条记忆写一句话就好（不超过 ${MAX_EDIT_LENGTH} 字）`);
+			if (scrubText(content) !== content) throw new Error("这段内容看起来包含密码或密钥，不能记");
+			const old = await conversation.exclusive(async () => {
+				// 以现在的记忆为准：页面可能是旧的。
+				const target = (await memories.read()).find((memory) => memory.id === id);
+				if (target?.status !== "active") throw new Error("这条记忆已经不在了，刷新看看");
+				if (target.content === content) throw new Error("内容没有变");
+				// 用户亲手写的，就是亲口说。
+				const added = await memories.add({
+					content,
+					type: target.type,
+					importance: target.importance,
+					source: `“关于我”页，${new Date(now()).toLocaleDateString("sv")}`,
+					origin: { kind: "said" },
+				});
+				await memories.invalidate(target.id, { reason: `用户在“关于我”里改成“${content}”`, replacedBy: added.id });
+				return target;
+			});
+			undoneInConversation.push(`作废 ${old.id} 「${old.content}」`);
+			undoNotices.push(`用户刚把记忆“${old.content}”改成了“${content}”，以新的为准，之前相关的话不要再当成事实。`);
+			return `已把“${old.content}”改成“${content}”`;
+		},
+		async reviewMemory(id, correct) {
+			const target = (await memories.read()).find((memory) => memory.id === id);
+			if (!target || !needsReview(target)) throw new Error("这条已经不用核实了，刷新看看");
+			return reviewInferred(id, correct);
+		},
+		async exportMemories() {
+			const [all, entries, about] = await Promise.all([memories.read(), readLedger(memoriesDir), readAboutProfile(options.profilePath)]);
+			return formatExport({ about, memories: all, entries, now: new Date(now()).toISOString() });
 		},
 		exclusive: (task) => conversation.exclusive(task),
 		close: () => conversation.close(),

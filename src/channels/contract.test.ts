@@ -91,6 +91,12 @@ const idleAssistant: Assistant = {
 	timeline: async (topic) => (topic ? { events: [] } : { groups: [] }),
 	undoChange: async () => "",
 	invalidateMemory: async () => "",
+	stop: async () => false,
+	async setIncognito() {},
+	isIncognito: () => false,
+	editMemory: async () => "",
+	reviewMemory: async () => "",
+	exportMemories: async () => "",
 	exclusive: (task) => task(),
 	async close() {},
 };

@@ -59,7 +59,7 @@ test("写给模型看的样子：带原话、原因和取代者", async () => {
 	const lines = text.split("\n");
 	assert.match(lines[0], /记下 \[m001\] 偏爱乌龙茶（亲口说：“我最爱乌龙茶”）$/);
 	assert.match(lines[2], /作废 \[m001\] 偏爱乌龙茶，由 m003 取代，原因：说现在讨厌乌龙茶了$/);
-	assert.match(lines[3], /记下 \[m004\] 改喝咖啡（推断）$/);
+	assert.match(lines[3], /记下 \[m004\] 改喝咖啡（推断，待核实）$/);
 });
 
 test("有过变化的偏好：连成一串的才算，标题是现在生效的那条", async () => {

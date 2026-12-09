@@ -21,6 +21,7 @@
 			<nav class="commands" aria-label="常用命令">
 				<button type="button" data-command="/new" title="结束这段对话，整理记忆，开始新对话">新对话</button>
 				<button type="button" id="open-ledger" title="记忆账本：看记住了什么、每次是怎么改的，可以作废和撤销">记忆</button>
+				<button type="button" id="incognito" aria-pressed="false" title="打开后这段对话不进记忆、不存聊天记录，关掉时整段丢弃">不记</button>
 				<span class="sep" aria-hidden="true"></span>
 				<button type="button" data-command="/back" title="撤回上一条回答，这一轮的记忆变化也一起撤销">撤回回答</button>
 				<button type="button" data-command="/undo" title="撤销最近一次记忆变化，对话不变，会先问你">撤销记忆</button>
@@ -34,10 +35,11 @@
 			<div class="ledger-bar">
 				<h2>记忆账本</h2>
 				<input id="ledger-search" type="search" placeholder="搜索" aria-label="搜索记忆和修改记录" />
+				<button type="button" id="export-ledger" title="把记得的事、出处和修改记录导出成一份文档">导出</button>
 				<button type="button" id="close-ledger">返回对话</button>
 			</div>
 			<div class="ledger-tabs" role="tablist">
-				<button type="button" role="tab" data-tab="active"></button>
+				<button type="button" role="tab" data-tab="about"></button>
 				<button type="button" role="tab" data-tab="timeline"></button>
 				<button type="button" role="tab" data-tab="changes"></button>
 				<button type="button" role="tab" data-tab="invalid"></button>
@@ -54,8 +56,11 @@
 			<p id="login-error" class="login-error" role="alert"></p>
 		</form>
 
+		<p id="incognito-bar" class="incognito-bar" hidden>不记模式：这段对话不进记忆、不存聊天记录，关掉后页面上也清掉</p>
+
 		<form id="composer" class="composer">
 			<textarea id="input" rows="1" placeholder="说点什么" title="Enter 发送，Shift+Enter 换行" aria-label="消息"></textarea>
+			<button id="stop" type="button" class="stop" hidden>停止</button>
 			<button id="send" type="submit">发送</button>
 		</form>
 

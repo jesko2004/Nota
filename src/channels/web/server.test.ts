@@ -15,6 +15,7 @@ let port: number;
 let onMessage: (text: string, channel: Channel) => Promise<void>;
 let forgotten: string[];
 let streams: AbortController[];
+let fakeIncognito = false;
 
 const assistant: Assistant = {
 	handleMessage: (text, target) => onMessage(text, target),
@@ -28,6 +29,15 @@ const assistant: Assistant = {
 		return `已撤销：${sha.slice(0, 7)}`;
 	},
 	invalidateMemory: async (id) => `已作废：${id}`,
+	stop: async () => true,
+	async setIncognito(on, target) {
+		fakeIncognito = on;
+		await target.send(on ? "不记模式已打开" : "不记模式已关掉");
+	},
+	isIncognito: () => fakeIncognito,
+	editMemory: async (id, content) => `已改：${id} ${content}`,
+	reviewMemory: async (id, correct) => `${id} ${correct ? "对" : "不对"}`,
+	exportMemories: async () => "# 小明 的记忆",
 	exclusive: (task) => task(),
 	async close() {},
 };
@@ -88,6 +98,7 @@ function rawGet(headers: Record<string, string>): Promise<number> {
 beforeEach(async () => {
 	onMessage = async () => undefined;
 	forgotten = [];
+	fakeIncognito = false;
 	streams = [];
 	channel = createWebChannel({ assistant, token: TOKEN, host: "127.0.0.1", port: 0 });
 	port = await channel.listen();
@@ -190,7 +201,7 @@ test("回复一段段推给页面，结束时带上依据", async () => {
 	assert.deepEqual(end.footer, { text: "依据：喜欢喝茶", citations: [{ label: "喜欢喝茶", memoryId: "m001" }] });
 	assert.deepEqual(
 		stream.events.filter((event) => event.type !== "ping").map((event) => event.type),
-		["snapshot", "user", "busy", "reply-start", "reply-delta", "reply-delta", "reply-end", "busy"],
+		["snapshot", "user", "busy", "answering", "reply-start", "reply-delta", "reply-delta", "answering", "reply-end", "busy"],
 	);
 });
 
@@ -359,4 +370,151 @@ test("偏好变化接口：要口令；带话题给时间线，不带话题给�
 	assert.equal((await fetch(`${base}/timeline?topic=茶`)).status, 401);
 	assert.deepEqual(await (await fetch(`${base}/timeline?topic=${encodeURIComponent("茶")}`, { headers: auth })).json(), { events: [] });
 	assert.deepEqual(await (await fetch(`${base}/timeline`, { headers: auth })).json(), { groups: [] });
+});
+
+test("回答期间告诉页面可以停止；停止不用排队，回答写到一半也能停", async () => {
+	const { waitFor, events } = await openEvents();
+	let release: () => void = () => undefined;
+	onMessage = async (_text, target) => {
+		const reply = target.beginReply();
+		reply.write("写到一半");
+		await new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await reply.end();
+	};
+	await post("/message", { text: "讲个长故事" });
+	assert.deepEqual(await waitFor("answering"), { type: "answering", answering: true });
+
+	// 刷新页面也知道正在回答。
+	const again = await openEvents();
+	assert.equal((await again.waitFor("snapshot")).answering, true);
+
+	const response = await post("/stop", {});
+	assert.deepEqual(await response.json(), { stopped: true });
+	release();
+	assert.deepEqual(await waitFor("answering", 2), { type: "answering", answering: false });
+	assert.ok(events.some((event) => event.type === "reply-end"));
+});
+
+test("不记模式：开着时说的话，关掉后从页面上清掉，开关的提示留着", async () => {
+	const { waitFor } = await openEvents();
+	onMessage = async (text, target) => {
+		const reply = target.beginReply();
+		reply.write(`回答：${text}`);
+		await reply.end();
+	};
+	await post("/message", { text: "记着这句" });
+	await waitFor("reply-end");
+
+	await post("/incognito", { on: true });
+	assert.deepEqual(await waitFor("incognito"), { type: "incognito", on: true });
+	await post("/message", { text: "悄悄话" });
+	await waitFor("reply-end", 2);
+	const during = await openEvents();
+	const open = await during.waitFor("snapshot");
+	assert.equal(open.incognito, true);
+
+	await post("/incognito", { on: false });
+	assert.deepEqual(await waitFor("incognito", 2), { type: "incognito", on: false });
+	const after = await openEvents();
+	const texts = ((await after.waitFor("snapshot")).history as { text: string }[]).map((entry) => entry.text);
+	assert.deepEqual(texts, ["记着这句", "回答：记着这句", "不记模式已打开", "不记模式已关掉"]);
+	assert.equal(fakeIncognito, false);
+});
+
+test("不记模式的开关只接受是或否", async () => {
+	assert.equal((await post("/incognito", { on: "yes" })).status, 400);
+});
+
+test("“关于我”里改一条、核实推断，结果记进对话；参数不对的拒绝", async () => {
+	const { waitFor } = await openEvents();
+	const edited = await post("/memory/edit", { id: "m001", content: "喜欢喝乌龙茶" });
+	assert.deepEqual(await edited.json(), { ok: true, message: "已改：m001 喜欢喝乌龙茶" });
+	assert.equal((await waitFor("notice")).text, "（记忆账本）已改：m001 喜欢喝乌龙茶");
+	const reviewed = await post("/memory/review", { id: "m002", correct: false });
+	assert.deepEqual(await reviewed.json(), { ok: true, message: "m002 不对" });
+
+	assert.equal((await post("/memory/edit", { id: "x", content: "a" })).status, 400);
+	assert.equal((await post("/memory/edit", { id: "m001", content: "长".repeat(501) })).status, 400);
+	assert.equal((await post("/memory/review", { id: "m001", correct: "yes" })).status, 400);
+});
+
+test("导出要口令，返回 Markdown 文字，不缓存", async () => {
+	assert.equal((await fetch(`${base}/export`)).status, 401);
+	const response = await fetch(`${base}/export`, { headers: auth });
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("content-type"), "text/markdown; charset=utf-8");
+	assert.equal(response.headers.get("cache-control"), "no-store");
+	assert.equal(await response.text(), "# 小明 的记忆");
+});
+
+/** 让助理问一个问题，返回问题的结果。 */
+function askOnce(request: { question: string; labels?: { approve: string; reject: string } }) {
+	return new Promise<string>((resolve) => {
+		void channel.confirm(request, new AbortController().signal).then(resolve);
+	});
+}
+
+test("有问题在等回答时，打“同意”“不对”这类短回答就是回答它，不当成新的话", async () => {
+	const { waitFor } = await openEvents();
+	const sent: string[] = [];
+	onMessage = async (text) => {
+		sent.push(text);
+	};
+	const answer = askOnce({ question: "要撤销吗？" });
+	await waitFor("confirm");
+	await post("/message", { text: "同意。" });
+	assert.equal(await answer, "approved");
+
+	const verdict = askOnce({ question: "这条推断对吗？", labels: { approve: "对", reject: "不对" } });
+	await waitFor("confirm", 2);
+	await post("/message", { text: "不对" });
+	assert.equal(await verdict, "rejected");
+	assert.deepEqual(sent, []);
+});
+
+test("有问题在等回答时接着说别的、切换不记、点账本按钮：问题收起算没回答，后面的不会卡住", async () => {
+	const { waitFor } = await openEvents();
+	const sent: string[] = [];
+	onMessage = async (text) => {
+		sent.push(text);
+	};
+	const first = askOnce({ question: "要撤销吗？" });
+	await waitFor("confirm");
+	await post("/message", { text: "/back" });
+	assert.equal(await first, "dismissed");
+	await waitFor("busy", 2);
+	assert.deepEqual(sent, ["/back"]);
+
+	const second = askOnce({ question: "要撤销吗？" });
+	await waitFor("confirm", 2);
+	await post("/incognito", { on: true });
+	assert.equal(await second, "dismissed");
+	assert.deepEqual(await waitFor("incognito"), { type: "incognito", on: true });
+
+	const third = askOnce({ question: "要撤销吗？" });
+	await waitFor("confirm", 3);
+	await post("/ledger/forget", { id: "m001" });
+	assert.equal(await third, "dismissed");
+});
+
+test("用户还有话在排队时，助理不再冒出新问题挡住它们", async () => {
+	const { waitFor } = await openEvents();
+	let release: () => void = () => undefined;
+	const asked: string[] = [];
+	onMessage = async (text, target) => {
+		if (text !== "第一句") return;
+		await new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		// 第一句处理完想顺手问一个问题，这时第二句已经在排队了。
+		asked.push(await target.confirm({ question: "这条推断对吗？" }, new AbortController().signal));
+	};
+	await post("/message", { text: "第一句" });
+	await waitFor("busy");
+	await post("/message", { text: "第二句" });
+	release();
+	await waitFor("busy", 4);
+	assert.deepEqual(asked, ["dismissed"]);
 });

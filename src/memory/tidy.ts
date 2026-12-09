@@ -1,4 +1,5 @@
 import type { PendingConflict } from "./conflicts.ts";
+import { needsReview } from "./origin.ts";
 import type { Memory } from "./store.ts";
 
 /**
@@ -108,4 +109,16 @@ function makeDate(year: number, month: number, day: number): Date {
 
 function startOfDay(date: Date): Date {
 	return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** 每次最多拿几条推断的记忆去问，问多了烦人。 */
+export const REVIEW_BATCH = 3;
+
+/** 挑出要问用户对不对的推断记忆：还没确认过的，先记下的先问。 */
+export function findReviewItems(memories: Memory[], limit = REVIEW_BATCH): PendingConflict[] {
+	return memories
+		.filter(needsReview)
+		.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))
+		.slice(0, limit)
+		.map((memory) => ({ kind: "verify", oldId: memory.id, oldContent: memory.content, reason: "推断的记忆，待核实" }));
 }

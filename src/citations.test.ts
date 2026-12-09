@@ -136,7 +136,7 @@ test("依据里写明出处：亲口说、来自网页、推断；早期没有�
 	);
 	assert.match(labels[0], /^喜欢喝茶（.*亲口说）$/);
 	assert.match(labels[1], /来自网页）$/);
-	assert.match(labels[2], /推断）$/);
+	assert.match(labels[2], /推断，待核实）$/);
 	assert.doesNotMatch(labels[3], /亲口说|来自网页|推断/);
 });
 

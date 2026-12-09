@@ -128,7 +128,8 @@ export async function startAssistant(
 				logsDir: LOGS_DIR,
 				memories,
 				tools: registry.tools,
-				sessionManager: SessionManager.create(cwd, SESSIONS_DIR),
+				// 不记模式的对话只放在内存里，不写聊天记录文件，以后也翻不到。
+				sessionManager: hooks.incognito ? SessionManager.inMemory(cwd) : SessionManager.create(cwd, SESSIONS_DIR),
 				...hooks,
 			}),
 	});

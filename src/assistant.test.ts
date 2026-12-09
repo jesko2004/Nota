@@ -11,7 +11,9 @@ import { Type } from "typebox";
 import { type Assistant, createAssistant } from "./assistant.ts";
 import type { Channel, ConfirmRequest, ReplyFooter } from "./channel.ts";
 import { createAssistantPromptExtension } from "./extensions/assistant-prompt.ts";
+import { createIncognitoExtension } from "./extensions/incognito.ts";
 import { createToolSecurityExtension } from "./extensions/tool-security.ts";
+import { PENDING_CONFLICTS_FILE, savePendingConflicts } from "./memory/conflicts.ts";
 import { createMemoryRepository, type MemoryRepository } from "./memory/repository.ts";
 import type { ConfirmToolCall, TieredTool } from "./security/tiers.ts";
 import { createFauxSession, type FauxSession } from "./testing/faux-session.ts";
@@ -28,7 +30,7 @@ class FakeChatApp implements Channel {
 	sent: string[] = [];
 	asked: ConfirmRequest[] = [];
 	footers: (ReplyFooter | undefined)[] = [];
-	answer: "approved" | "rejected" | "never" = "approved";
+	answer: "approved" | "rejected" | "dismissed" | "never" = "approved";
 
 	beginReply() {
 		let text = "";
@@ -47,7 +49,7 @@ class FakeChatApp implements Channel {
 		this.sent.push(text);
 	}
 
-	confirm(request: ConfirmRequest): Promise<"approved" | "rejected"> {
+	confirm(request: ConfirmRequest): Promise<"approved" | "rejected" | "dismissed"> {
 		this.asked.push(request);
 		if (this.answer === "never") return new Promise(() => undefined);
 		return Promise.resolve(this.answer);
@@ -95,18 +97,25 @@ async function start(confirmTimeoutMs?: number) {
 			extracted.push({ undone: undone && [...undone], messages: messages.length });
 			return { added: 1, updated: 0, invalidated: 0, skipped: 0 };
 		},
-		createSession: async ({ confirm, takeNotices, extraExtensions }) => {
-			const session = await fauxSession(confirm, takeNotices, extraExtensions);
+		createSession: async ({ confirm, takeNotices, extraExtensions, incognito }) => {
+			const session = await fauxSession(confirm, takeNotices, extraExtensions, incognito);
 			return session.session;
 		},
 	});
 }
 
-async function fauxSession(confirm: ConfirmToolCall, takeNotices: () => string[], extra: Parameters<typeof createFauxSession>[1]) {
+async function fauxSession(
+	confirm: ConfirmToolCall,
+	takeNotices: () => string[],
+	extra: Parameters<typeof createFauxSession>[1],
+	incognito = false,
+) {
 	const tools = [...createMemoryTools(memories), dangerousTool()];
 	const harness = await createFauxSession(
 		repo,
 		[
+			// 和真正的会话一样排在最前面。
+			...(incognito ? [createIncognitoExtension()] : []),
 			createAssistantPromptExtension({
 				profilePath: join(repo, "profile.json"),
 				promptPath: join(repo, "system.md"),
@@ -753,4 +762,151 @@ test("临时出错时自动重试：只提示一句在重试，重试成功就�
 	assert.ok(app.sent.includes("（模型那边暂时出错，正在自动重试）"));
 	assert.ok(!app.sent.some((message) => message.startsWith("模型调用失败")));
 	assert.equal(app.sent.at(-1), "你好呀");
+});
+
+test("点停止：正在问的问题收起、不执行，说一声已停止；之后还能接着聊", async () => {
+	await start();
+	assert.equal(await assistant.stop(), false);
+	app.answer = "never";
+	harnesses.at(-1)?.faux.setResponses([toolCall("send_email", { to: "老王" }), text("发好了")]);
+	const handling = assistant.handleMessage("给老王发封邮件", app);
+	while (app.asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.equal(await assistant.stop(), true);
+	await handling;
+	assert.deepEqual(ran, []);
+	assert.equal(app.sent.at(-1), "（已停止）");
+	assert.ok(!app.sent.includes("（已拒绝，不执行）"));
+	assert.ok(!app.sent.some((message) => message.startsWith("模型调用失败")));
+
+	app.answer = "approved";
+	await say("在吗", text("在"));
+	assert.equal(app.sent.at(-1), "在");
+});
+
+test("不记模式：打开前的对话照常整理；开着时记忆工具被拦、不弹确认；关掉时整段丢弃不整理", async () => {
+	await start();
+	await memories.add({ content: "喜欢乌龙茶", type: "preference", source: "s" });
+	await say("你好", text("你好呀"));
+	assert.equal(assistant.isIncognito(), false);
+
+	await assistant.setIncognito(true, app);
+	assert.equal(assistant.isIncognito(), true);
+	assert.equal(extracted.length, 1);
+	assert.ok(app.sent.some((message) => message.startsWith("（不记模式已打开")));
+
+	await say("记住我不吃香菜", toolCall("remember", { content: "不吃香菜", type: "preference" }), text("这次记不下。"));
+	await say("忘掉乌龙茶", toolCall("forget", { id: "m001" }), text("这次改不了。"));
+	assert.deepEqual(app.asked, []);
+	assert.deepEqual(
+		(await memories.read()).map((memory) => [memory.content, memory.status]),
+		[["喜欢乌龙茶", "active"]],
+	);
+	// 模型每轮都被提醒现在是不记模式。
+	const lastContext = JSON.stringify(harnesses.at(-1)?.session.state.messages);
+	assert.match(lastContext, /现在是不记模式/);
+
+	await assistant.setIncognito(false, app);
+	assert.equal(extracted.length, 1);
+	assert.ok(app.sent.includes("（不记模式的这段对话已丢弃，没有记进记忆。）"));
+	assert.equal(app.sent.at(-1), "（不记模式已关掉，之后的对话照常记。）");
+
+	// 开着不记模式直接退出，也不整理。
+	await assistant.setIncognito(true, app);
+	await say("悄悄话", text("嗯"));
+	await assistant.close();
+	assert.equal(extracted.length, 1);
+});
+
+test("推断的记忆问你对不对：按钮是“对”和“不对”，对就算确认过，不对就作废", async () => {
+	await start();
+	await memories.add({ content: "工作压力大", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await memories.add({ content: "常熬夜", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await savePendingConflicts(join(repo, "logs", PENDING_CONFLICTS_FILE), [
+		{ kind: "verify", oldId: "m001", oldContent: "工作压力大", reason: "推断的记忆，待核实" },
+		{ kind: "verify", oldId: "m002", oldContent: "常熬夜", reason: "推断的记忆，待核实" },
+	]);
+	const answers: ("approved" | "rejected")[] = ["approved", "rejected"];
+	app.confirm = (request) => {
+		app.asked.push(request);
+		return Promise.resolve(answers.shift() ?? "rejected");
+	};
+	await say("你好", text("你好呀"));
+
+	assert.deepEqual(app.asked[0].labels, { approve: "对", reject: "不对" });
+	assert.match(app.asked[0].question, /“工作压力大”是我推断出来的/);
+	const [first, second] = await memories.read();
+	assert.ok(first.confirmedAt);
+	assert.equal(first.status, "active");
+	assert.equal(second.status, "invalidated");
+	assert.equal(second.reason, "用户说这条推断不对");
+	assert.ok(app.sent.includes("“工作压力大”算你确认过了。点错了可以在“记忆”账本里撤销。"));
+	assert.ok(app.sent.includes("已作废：常熬夜。点错了可以在“记忆”账本里撤销。"));
+});
+
+test("在“关于我”里改一条：记下新写法（算亲口说），旧的作废并写明被它取代；空的、没变的、带密码的不改", async () => {
+	await start();
+	await memories.add({ content: "小明喜欢喝绿茶", type: "preference", source: "s", importance: 4 });
+	assert.equal(await assistant.editMemory("m001", "  小明喜欢喝乌龙茶 "), "已把“小明喜欢喝绿茶”改成“小明喜欢喝乌龙茶”");
+	const [old, added] = await memories.read();
+	assert.equal(old.status, "invalidated");
+	assert.equal(old.replacedBy, "m002");
+	assert.equal(old.reason, "用户在“关于我”里改成“小明喜欢喝乌龙茶”");
+	assert.equal(added.content, "小明喜欢喝乌龙茶");
+	assert.equal(added.origin, "said");
+	assert.equal(added.quote, undefined);
+	assert.equal(added.importance, 4);
+	assert.match(added.source, /^“关于我”页，\d{4}-\d{2}-\d{2}$/);
+
+	await assert.rejects(assistant.editMemory("m001", "随便"), /已经不在了/);
+	await assert.rejects(assistant.editMemory("m002", "小明喜欢喝乌龙茶"), /内容没有变/);
+	await assert.rejects(assistant.editMemory("m002", "   "), /内容是空的/);
+	await assert.rejects(assistant.editMemory("m002", "密码是 hunter2abc123"), /密码或密钥/);
+
+	// 这段对话里的模型知道改过了。
+	await say("我喜欢喝什么", text("乌龙茶"));
+	assert.match(JSON.stringify(harnesses.at(-1)?.session.state.messages), /改成了“小明喜欢喝乌龙茶”/);
+});
+
+test("在“关于我”里核实推断：只有待核实的才能点", async () => {
+	await start();
+	await memories.add({ content: "工作压力大", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await memories.add({ content: "不吃香菜", type: "preference", source: "s", origin: { kind: "said" } });
+	assert.equal(await assistant.reviewMemory("m001", true), "“工作压力大”算你确认过了");
+	await assert.rejects(assistant.reviewMemory("m001", false), /不用核实/);
+	await assert.rejects(assistant.reviewMemory("m002", true), /不用核实/);
+});
+
+test("账本带上“关于我”的基本信息，导出是一份人能读的文档", async () => {
+	await startWithProfileSuggestions([]);
+	await memories.add({
+		content: "小明不吃香菜",
+		type: "preference",
+		source: "会话 s，2026-11-02",
+		origin: { kind: "said", quote: "我不吃香菜" },
+	});
+	const { about } = await assistant.ledger();
+	assert.equal(about?.name, "小明");
+	const markdown = await assistant.exportMemories();
+	assert.match(markdown, /^# 小明 的记忆\n/);
+	assert.match(markdown, /- 小明不吃香菜（2026-11-02 记，亲口说：“我不吃香菜”，m001）/);
+	assert.match(markdown, /新增 m001 「小明不吃香菜」/);
+});
+
+test("推断的“对不对”没回答就去做别的：不当成“不对”，这段对话里不再问，下段对话再问", async () => {
+	await start();
+	await memories.add({ content: "工作压力大", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await savePendingConflicts(join(repo, "logs", PENDING_CONFLICTS_FILE), [
+		{ kind: "verify", oldId: "m001", oldContent: "工作压力大", reason: "推断的记忆，待核实" },
+	]);
+	app.answer = "dismissed";
+	await say("你好", text("你好呀"));
+	await say("在吗", text("在"));
+	assert.equal(app.asked.length, 1);
+	assert.equal((await memories.read())[0].status, "active");
+	assert.ok(!app.sent.some((message) => message.startsWith("已作废")));
+
+	app.answer = "approved";
+	await assistant.handleMessage("/new", app);
+	assert.equal(app.asked.length, 2);
+	assert.ok((await memories.read())[0].confirmedAt);
 });

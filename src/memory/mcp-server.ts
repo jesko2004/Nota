@@ -245,7 +245,8 @@ export function createMemoryMcpServer(options: MemoryMcpOptions) {
 }
 
 function describe(memory: Memory): string {
-	const label = originLabel(memory.origin);
+	// 推断的 formatMemory 已经写了有没有确认过。
+	const label = memory.origin === "inferred" ? "" : originLabel(memory.origin);
 	// 作废的记忆 formatMemory 已经写了“已作废，原因：……”。
 	return `${formatMemory(memory)}${label ? `（${label}）` : ""}`;
 }

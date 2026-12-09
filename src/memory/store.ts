@@ -23,6 +23,8 @@ export interface Memory {
 	/** 出处的原话或资料片段。 */
 	quote?: string;
 	originUrl?: string;
+	/** 推断的记忆经用户确认是对的那天。推断而没有这一项的，算待核实。 */
+	confirmedAt?: string;
 }
 
 export interface NewMemory {
@@ -38,7 +40,7 @@ export interface Invalidation {
 	replacedBy?: string;
 }
 
-export type MemoryChange = { kind: "added"; file: string; memory: Memory } | { kind: "invalidated"; file: string; memory: Memory };
+export type MemoryChange = { kind: "added" | "invalidated" | "confirmed"; file: string; memory: Memory };
 
 export type MemoryChangeHandler = (change: MemoryChange) => Promise<void>;
 
@@ -115,18 +117,36 @@ export function invalidateMemory(dir: string, id: string, invalidation: Invalida
 		const invalidatedAt = new Date().toLocaleDateString("sv");
 		const added = [`- invalidated_at: ${invalidatedAt}`, `- reason: ${reason}`];
 		if (replacedBy) added.push(`- replaced_by: ${replacedBy}`);
-		const file = await rewriteSection(dir, id, added);
+		const file = await rewriteSection(dir, id, added, true);
 		const memory: Memory = { ...target, status: "invalidated", invalidatedAt, reason, replacedBy };
 		await onChange?.({ kind: "invalidated", file, memory });
 		return memory;
 	});
 }
 
+/** 用户确认一条推断的记忆是对的：记下确认的日期，以后不再算待核实。 */
+export function confirmMemory(dir: string, id: string, onChange?: MemoryChangeHandler): Promise<Memory> {
+	return enqueue(dir, async () => {
+		const target = (await readMemories(dir)).find((memory) => memory.id === id);
+		if (!target) throw new Error(`找不到记忆 ${id}`);
+		if (target.status === "invalidated") throw new Error(`记忆 ${id} 已经作废了`);
+		if (target.confirmedAt) throw new Error(`记忆 ${id} 已经确认过了`);
+		const confirmedAt = new Date().toLocaleDateString("sv");
+		const file = await rewriteSection(dir, id, [`- confirmed_at: ${confirmedAt}`], false);
+		const memory: Memory = { ...target, confirmedAt };
+		await onChange?.({ kind: "confirmed", file, memory });
+		return memory;
+	});
+}
+
 /**
- * 按意思撤销某次修改里的一条：新增的整节删掉，作废的恢复成生效。
+ * 按意思撤销某次修改里的一条：新增的整节删掉，作废的恢复成生效，确认的回到待核实。
  * 记忆文件只往后加，后来的记忆紧挨着前面的小节，Git 撤销较早的修改时常常冲突，这时用它。返回改动的文件。
  */
-export function undoMemorySection(dir: string, item: { action: "added" | "invalidated"; id: string; content: string }): Promise<string> {
+export function undoMemorySection(
+	dir: string,
+	item: { action: "added" | "invalidated" | "confirmed"; id: string; content: string },
+): Promise<string> {
 	return enqueue(dir, async () => {
 		for (const file of await listMemoryFiles(dir)) {
 			const path = join(dir, file);
@@ -143,6 +163,9 @@ export function undoMemorySection(dir: string, item: { action: "added" | "invali
 					if (field[1] === "status") return ["- status: active"];
 					return ["invalidated_at", "reason", "replaced_by"].includes(field[1]) ? [] : [line];
 				});
+			}
+			if (item.action === "confirmed") {
+				replacement = lines.slice(section.start, section.end).filter((line) => line.match(FIELD)?.[1] !== "confirmed_at");
 			}
 			lines.splice(section.start, section.end - section.start, ...replacement);
 			await writeAtomic(path, lines.join(detectEol(raw)));
@@ -215,7 +238,7 @@ async function nextId(dir: string): Promise<string> {
 	return `m${String(max + 1).padStart(3, "0")}`;
 }
 
-async function rewriteSection(dir: string, id: string, added: string[]): Promise<string> {
+async function rewriteSection(dir: string, id: string, added: string[], invalidate: boolean): Promise<string> {
 	for (const file of await listMemoryFiles(dir)) {
 		const path = join(dir, file);
 		const raw = await readFile(path, "utf8");
@@ -228,7 +251,7 @@ async function rewriteSection(dir: string, id: string, added: string[]): Promise
 			const field = lines[i].match(FIELD);
 			if (!field) continue;
 			lastField = i;
-			if (field[1] === "status") lines[i] = "- status: invalidated";
+			if (invalidate && field[1] === "status") lines[i] = "- status: invalidated";
 		}
 		lines.splice(lastField + 1, 0, ...added);
 		await writeAtomic(path, lines.join(detectEol(raw)));
@@ -285,6 +308,7 @@ function parseSection(lines: string[], section: Section): Memory | undefined {
 		origin: parseOrigin(fields.get("origin")),
 		quote: fields.get("quote"),
 		originUrl: fields.get("origin_url"),
+		confirmedAt: fields.get("confirmed_at"),
 	};
 }
 

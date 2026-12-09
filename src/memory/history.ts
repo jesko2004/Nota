@@ -95,5 +95,6 @@ export async function undoMemoryChange(dir: string, change: MemoryChangeCommit):
 
 /** 给人看的说法：去掉 memory: 前缀和长长的会话编号。 */
 export function describeMemoryChange(subject: string): string {
-	return subject.replace(/^memory:\s*/, "").replace(/（来自[^）]*）$/, "");
+	// 来源里可能还套着括号，比如“（来自会话 s，2026-11-12（读过外部内容））”，所以一直匹配到末尾。
+	return subject.replace(/^memory:\s*/, "").replace(/（来自.*）$/, "");
 }

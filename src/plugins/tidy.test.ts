@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, unlink } from "node:fs/promises";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -64,4 +64,25 @@ test("用户拒绝过的不再提", async () => {
 	await createPluginRegistry([tidyPlugin], context).startServices(assistant);
 	assert.deepEqual(await pending(), []);
 	await unlink(join(logsDir, "tidy.json"));
+});
+
+test("推断出来、没确认过的记忆，每周挑几条问对不对；一周内不再挑", async () => {
+	await memories.add({ content: "工作压力大", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await memories.add({ content: "不吃香菜", type: "preference", source: "s", origin: { kind: "said" } });
+	await memories.add({ content: "常熬夜", type: "fact", source: "s", origin: { kind: "inferred" } });
+	await memories.confirm("m003");
+	const registry = createPluginRegistry([tidyPlugin], context);
+	await registry.startServices(assistant);
+	assert.deepEqual(
+		(await pending()).map((item: { kind: string; oldId: string }) => [item.kind, item.oldId]),
+		[["verify", "m001"]],
+	);
+	assert.match((await registry.statusLines())[0], /另挑了 1 条推断的记忆问你对不对$/);
+
+	// 问过之后（清单被取走），过一天再整理也不会马上再挑。
+	await writeFile(join(logsDir, PENDING_CONFLICTS_FILE), "[]\n");
+	const record = JSON.parse(await readFile(join(logsDir, "tidy.json"), "utf8"));
+	await writeFile(join(logsDir, "tidy.json"), JSON.stringify({ ...record, time: "2000-01-01T00:00:00.000Z" }));
+	await createPluginRegistry([tidyPlugin], context).startServices(assistant);
+	assert.deepEqual(await pending(), []);
 });

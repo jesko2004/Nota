@@ -41,11 +41,30 @@ export function determineOrigin(content: string, messages: AgentMessage[], owner
 }
 
 /** 页面和依据里的短说法。 */
-export function originLabel(kind: OriginKind | undefined): string {
+export function originLabel(kind: ShownOrigin | undefined): string {
 	if (kind === "said") return "亲口说";
 	if (kind === "external") return "来自网页";
 	if (kind === "inferred") return "推断";
+	if (kind === "confirmed") return "推断，你确认过";
 	return "";
+}
+
+/** 给人看的出处：推断的分成“你确认过”和“待核实”两种。 */
+export type ShownOrigin = OriginKind | "confirmed";
+
+export function shownOrigin(memory: { origin?: OriginKind; confirmedAt?: string }): ShownOrigin | undefined {
+	return memory.origin === "inferred" && memory.confirmedAt ? "confirmed" : memory.origin;
+}
+
+/** 推断的、用户还没确认过的记忆，要拿去问用户对不对。 */
+export function needsReview(memory: { origin?: OriginKind; confirmedAt?: string; status: string }): boolean {
+	return memory.status === "active" && memory.origin === "inferred" && !memory.confirmedAt;
+}
+
+/** 一条记忆的出处说法，待核实的写明。 */
+export function memoryOriginLabel(memory: { origin?: OriginKind; confirmedAt?: string }): string {
+	const shown = shownOrigin(memory);
+	return shown === "inferred" ? "推断，待核实" : originLabel(shown);
 }
 
 interface Passage {

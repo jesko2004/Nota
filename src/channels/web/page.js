@@ -3,6 +3,9 @@ const TOKEN_KEY = "assistant-token";
 
 const log = document.getElementById("log");
 const statusLine = document.getElementById("status");
+const stopButton = document.getElementById("stop");
+const incognitoButton = document.getElementById("incognito");
+const incognitoBar = document.getElementById("incognito-bar");
 const composer = document.getElementById("composer");
 const input = document.getElementById("input");
 const sendButton = document.getElementById("send");
@@ -132,9 +135,9 @@ function renderFooter(parent, footer) {
 	parent.append(box);
 }
 
-const ORIGIN_NAMES = { said: "亲口说", inferred: "助理推断", external: "来自网页" };
+const ORIGIN_NAMES = { said: "亲口说", inferred: "助理推断，待核实", confirmed: "助理推断，你确认过", external: "来自网页" };
 
-/** 出处标记：实心点 = 亲口说，空心圈 = 推断，小方块 = 来自网页。记忆账本里也用它。 */
+/** 出处标记：实心点 = 亲口说，灰圈 = 推断待核实，绿圈 = 推断你确认过，小方块 = 来自网页。记忆账本里也用它。 */
 function originMark(origin) {
 	const mark = document.createElement("span");
 	mark.className = `mark ${origin}`;
@@ -237,25 +240,35 @@ function addConfirm({ id, request }) {
 	const approve = document.createElement("button");
 	approve.type = "button";
 	approve.className = "approve";
-	approve.textContent = "同意";
+	approve.textContent = request.labels?.approve ?? "同意";
 	approve.addEventListener("click", () => answer(true));
 	const reject = document.createElement("button");
 	reject.type = "button";
-	reject.textContent = "拒绝";
+	reject.textContent = request.labels?.reject ?? "拒绝";
 	reject.addEventListener("click", () => answer(false));
 	actions.append(approve, reject);
 	card.append(actions);
 	log.querySelector(".empty")?.remove();
 	log.append(card);
+	card.dataset.approve = request.labels?.approve ?? "同意";
+	card.dataset.reject = request.labels?.reject ?? "拒绝";
 	confirmCards.set(id, card);
+	refreshHint();
 	scrollToEnd();
 }
 
 function closeConfirm(id) {
 	confirmCards.get(id)?.remove();
 	confirmCards.delete(id);
+	refreshHint();
 	for (const button of waitingForgetButtons) button.disabled = false;
 	waitingForgetButtons.clear();
+}
+
+/** 有问题在等回答时，输入框里提示可以直接打字回答，全程用键盘就行。 */
+function refreshHint() {
+	const [waiting] = confirmCards.values();
+	input.placeholder = waiting ? `打“${waiting.dataset.approve}”或“${waiting.dataset.reject}”回答上面的问题，也可以接着说别的` : "说点什么";
 }
 
 function setStatus(text, bad = false) {
@@ -272,6 +285,7 @@ function refreshStatus() {
 function renderSnapshot(snapshot) {
 	log.replaceChildren();
 	confirmCards.clear();
+	refreshHint();
 	replyBubble = null;
 	replyText = "";
 	for (const entry of snapshot.history) {
@@ -281,12 +295,44 @@ function renderSnapshot(snapshot) {
 	}
 	if (snapshot.currentReply) appendReply(snapshot.currentReply);
 	for (const confirm of snapshot.confirms) addConfirm(confirm);
-	if (log.childElementCount === 0) {
-		const empty = document.createElement("p");
-		empty.className = "empty";
-		empty.textContent = "说点什么";
-		log.append(empty);
+	setAnswering(Boolean(snapshot.answering));
+	setIncognito(Boolean(snapshot.incognito));
+	if (log.childElementCount === 0) showEmpty();
+}
+
+// 第一次打开时给几句示范，点一下就发，一上来就能碰到“记得你、说得清出处”。
+const STARTERS = ["记住：我不吃香菜", "你都记得我哪些事？", "我的口味是怎么变的？"];
+
+function showEmpty() {
+	const empty = document.createElement("div");
+	empty.className = "empty";
+	const hint = document.createElement("p");
+	hint.textContent = "可以这样开始";
+	const starters = document.createElement("div");
+	starters.className = "starters";
+	for (const text of STARTERS) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.textContent = text;
+		button.addEventListener("click", () => sendText(text));
+		starters.append(button);
 	}
+	empty.append(hint, starters);
+	log.append(empty);
+}
+
+function setIncognito(on) {
+	incognitoButton.setAttribute("aria-pressed", String(on));
+	incognitoButton.disabled = false;
+	incognitoBar.hidden = !on;
+	document.body.classList.toggle("incognito", on);
+	// 提示条占了一行，对话区变矮，不滚一下最后一行会被挡住。
+	scrollToEnd();
+}
+
+function setAnswering(answering) {
+	stopButton.hidden = !answering;
+	stopButton.disabled = false;
 }
 
 function handleEvent(event) {
@@ -318,6 +364,12 @@ function handleEvent(event) {
 		case "busy":
 			busy = event.busy;
 			refreshStatus();
+			break;
+		case "answering":
+			setAnswering(event.answering);
+			break;
+		case "incognito":
+			setIncognito(event.on);
 			break;
 	}
 }
@@ -405,6 +457,24 @@ input.addEventListener("keydown", (event) => {
 	}
 });
 input.addEventListener("input", resizeInput);
+
+// 状态以助理那边为准：点了先禁用，等助理换好会话再更新。
+incognitoButton.addEventListener("click", () => {
+	const on = incognitoButton.getAttribute("aria-pressed") !== "true";
+	incognitoButton.disabled = true;
+	api("/incognito", { on }).catch(() => {
+		addNotice("没发出去，请检查连接。");
+		incognitoButton.disabled = false;
+	});
+});
+
+stopButton.addEventListener("click", () => {
+	stopButton.disabled = true;
+	api("/stop", {}).catch(() => {
+		addNotice("没发出去，请检查连接。");
+		stopButton.disabled = false;
+	});
+});
 
 for (const button of document.querySelectorAll("[data-command]")) {
 	button.addEventListener("click", () => sendText(button.dataset.command));

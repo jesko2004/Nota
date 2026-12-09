@@ -26,8 +26,11 @@ export interface ConversationOptions {
 export interface Conversation {
 	/** 把用户的一句话发给当前对话。如果上次说话后已该切分，先切再发。 */
 	send(text: string): Promise<void>;
-	/** 结束当前对话并开始新的。对话是空的就什么都不做，返回 false。 */
-	cut(reason: CutReason): Promise<boolean>;
+	/**
+	 * 结束当前对话并开始新的。对话是空的就什么都不做，返回 false。
+	 * renew 为 true 时对话是空的也换一个新会话，比如开关不记模式，新会话要按新的方式建。
+	 */
+	cut(reason: CutReason, renew?: boolean): Promise<boolean>;
 	/** 检查是否到了自动切分的时候，定时调用。 */
 	checkDue(): Promise<void>;
 	/** 排队执行一件事，和发消息、切分不会同时进行。比如 /undo 不能和正在写记忆的提炼同时跑。 */
@@ -75,8 +78,8 @@ export async function createConversation(options: ConversationOptions): Promise<
 		return true;
 	};
 
-	const cutNow = async (reason: CutReason): Promise<boolean> => {
-		if (!(await endSession(reason))) return false;
+	const cutNow = async (reason: CutReason, renew = false): Promise<boolean> => {
+		if (!(await endSession(reason)) && !renew) return false;
 		session.dispose();
 		session = await options.createSession();
 		startedAt = now();
@@ -108,7 +111,7 @@ export async function createConversation(options: ConversationOptions): Promise<
 					lastActivity = now();
 				}
 			}),
-		cut: (reason) => enqueue(() => cutNow(reason)),
+		cut: (reason, renew) => enqueue(() => cutNow(reason, renew)),
 		checkDue: () => enqueue(cutIfDue),
 		exclusive: enqueue,
 		close: () =>

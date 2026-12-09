@@ -19,7 +19,9 @@ export function topMemories(memories: Memory[], limit: number): Memory[] {
 /** 模型和用户看到的记忆写法，如 [m001] 不吃香菜（preference，2026-11-02）。 */
 export function formatMemory(memory: Memory): string {
 	const date = memory.source.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-	const labels = date ? `${memory.type}，${date}` : memory.type;
+	// 推断的记忆写明有没有经用户确认，没确认的模型要说得留有余地。
+	const review = memory.origin === "inferred" ? (memory.confirmedAt ? "推断，用户确认过" : "推断，待核实") : "";
+	const labels = [memory.type, date, review].filter(Boolean).join("，");
 	const line = `[${memory.id}] ${memory.content}（${labels}）`;
 	if (memory.status === "active") return line;
 	const replaced = memory.replacedBy ? `由 ${memory.replacedBy} 取代，` : "";

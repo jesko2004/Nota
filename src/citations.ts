@@ -1,5 +1,5 @@
 import type { AgentMessage } from "./conversation.ts";
-import { type OriginKind, originLabel } from "./memory/origin.ts";
+import { memoryOriginLabel, type ShownOrigin, shownOrigin } from "./memory/origin.ts";
 import type { Memory } from "./memory/store.ts";
 
 export interface CitationFilter {
@@ -126,7 +126,7 @@ export interface Citation {
 	label: string;
 	memoryId?: string;
 	/** 记忆的出处，网页上画成出处标记。早期的记忆没有。 */
-	origin?: OriginKind;
+	origin?: ShownOrigin;
 }
 
 /** 把编号换成人能看懂的依据。没见过或不存在的编号是模型编的，直接去掉。 */
@@ -148,7 +148,7 @@ export function resolveCitations(tokens: string[], memories: Memory[], shown: Se
 		citations.push({
 			label: describeMemory(memory),
 			memoryId: memory.status === "active" ? memory.id : undefined,
-			...(memory.origin ? { origin: memory.origin } : {}),
+			...(memory.origin ? { origin: shownOrigin(memory) } : {}),
 		});
 	}
 	return citations;
@@ -163,7 +163,7 @@ function describeMemory(memory: Memory): string {
 	const date = memory.source.match(/\d{4}-(\d{2})-(\d{2})/);
 	const notes = [
 		date ? `${Number(date[1])} 月 ${Number(date[2])} 日记` : "",
-		originLabel(memory.origin),
+		memoryOriginLabel(memory),
 		memory.status === "invalidated" ? "已作废" : "",
 	].filter(Boolean);
 	return notes.length > 0 ? `${memory.content}（${notes.join("，")}）` : memory.content;

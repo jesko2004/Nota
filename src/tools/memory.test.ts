@@ -84,7 +84,7 @@ test("remember 写进文件并生成提交，来源带会话编号和日期", as
 	const [result] = await callTools(["remember", { content: "不吃香菜", type: "preference", importance: 4 }]);
 	assert.equal(result.isError, false);
 	// 测试里的会话没有用户说过这句话，所以出处是“推断”。
-	assert.match(result.text, /^已记住：\[m001\] 不吃香菜（preference，\d{4}-\d{2}-\d{2}）（推断）$/);
+	assert.match(result.text, /^已记住：\[m001\] 不吃香菜（preference，\d{4}-\d{2}-\d{2}，推断，待核实）$/);
 
 	const raw = await readFile(join(memoriesDir, "preference.md"), "utf8");
 	assert.match(raw, /- source: 会话 \S+，\d{4}-\d{2}-\d{2}\n- importance: 4\n- origin: inferred\n/);

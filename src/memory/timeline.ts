@@ -1,5 +1,5 @@
 import type { LedgerEntry } from "./ledger.ts";
-import type { OriginKind } from "./origin.ts";
+import { type ShownOrigin, shownOrigin } from "./origin.ts";
 import { searchMemories } from "./search.ts";
 import type { Memory, MemoryType } from "./store.ts";
 
@@ -13,7 +13,7 @@ export interface TimelineEvent {
 	id: string;
 	content: string;
 	type: MemoryType;
-	origin?: OriginKind;
+	origin?: ShownOrigin;
 	quote?: string;
 	reason?: string;
 	replacedBy?: string;
@@ -65,8 +65,10 @@ export function formatTimeline(events: TimelineEvent[]): string {
 					: event.origin === "external"
 						? "（来自网页）"
 						: event.origin === "inferred"
-							? "（推断）"
-							: "";
+							? "（推断，待核实）"
+							: event.origin === "confirmed"
+								? "（推断，用户确认过）"
+								: "";
 			if (event.action === "added") return `${event.when} 记下 [${event.id}] ${event.content}${origin}`;
 			const replaced = event.replacedBy ? `，由 ${event.replacedBy} 取代` : "";
 			return `${event.when} 作废 [${event.id}] ${event.content}${replaced}，原因：${event.reason ?? "未说明"}`;
@@ -104,7 +106,7 @@ function eventsOf(chain: Memory[], entries: LedgerEntry[]): TimelineEvent[] {
 			id: memory.id,
 			content: memory.content,
 			type: memory.type,
-			origin: memory.origin,
+			origin: shownOrigin(memory),
 			quote: memory.quote,
 			active: memory.status === "active",
 		};
@@ -142,6 +144,7 @@ function changeTimes(entries: LedgerEntry[]) {
 	for (const [index, entry] of entries.entries()) {
 		if (entry.kind !== "change" || entry.reverted) continue;
 		for (const item of entry.items) {
+			if (item.action === "confirmed") continue;
 			const target = item.action === "invalidated" ? invalidated : added;
 			const itemKey = `${item.id}\0${item.content}`;
 			if (!target.has(itemKey)) target.set(itemKey, { time: entry.time, order: entries.length - index });

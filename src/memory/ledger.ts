@@ -4,7 +4,7 @@ import { readMemories, undoMemorySection } from "./store.ts";
 
 /** 一次修改里动到的一条记忆。 */
 export interface LedgerItem {
-	action: "added" | "invalidated" | "edited";
+	action: "added" | "invalidated" | "edited" | "confirmed";
 	id: string;
 	content: string;
 	reason?: string;
@@ -104,6 +104,7 @@ export function parseItems(patch: string): LedgerItem[] {
 	const added = new Map<string, LedgerItem>();
 	const removed = new Map<string, string>();
 	const invalidated: LedgerItem[] = [];
+	const confirmed: LedgerItem[] = [];
 	let current: { id: string; content: string } | undefined;
 	let pendingInvalidation: LedgerItem | undefined;
 
@@ -126,6 +127,11 @@ export function parseItems(patch: string): LedgerItem[] {
 			invalidated.push(pendingInvalidation);
 			continue;
 		}
+		// 新加的一节本来就可能带着确认日期（撤销后又恢复），只算已有的那节新加了确认。
+		if (line.startsWith("+- confirmed_at:") && !added.has(current.id)) {
+			confirmed.push({ action: "confirmed", id: current.id, content: current.content });
+			continue;
+		}
 		const reason = line.match(/^\+- reason:\s*(.*)$/);
 		if (reason && pendingInvalidation?.id === current.id) pendingInvalidation.reason = reason[1].trim();
 	}
@@ -135,7 +141,7 @@ export function parseItems(patch: string): LedgerItem[] {
 		// 同一个编号一减一加，是改了写法（比如把“主人”换成名字），不是新记忆。
 		items.push(removed.has(item.id) ? { ...item, action: "edited" } : item);
 	}
-	return [...items, ...invalidated];
+	return [...items, ...invalidated, ...confirmed];
 }
 
 /**
@@ -154,7 +160,12 @@ export async function undoLedgerEntry(dir: string, entry: LedgerEntry): Promise<
 	const current = await readMemories(dir);
 	for (const item of entry.items) {
 		const found = current.find((memory) => memory.id === item.id && memory.content === item.content);
-		const ready = item.action === "added" ? Boolean(found) : found?.status === "invalidated";
+		const ready =
+			item.action === "added"
+				? Boolean(found)
+				: item.action === "confirmed"
+					? Boolean(found?.confirmedAt)
+					: found?.status === "invalidated";
 		if (!ready) throw new Error(`撤销不了：“${item.content}”后来又被改过。记忆没有变化。`);
 	}
 	const files = new Set<string>();
