@@ -11,6 +11,12 @@ const ledgerMessage = document.getElementById("ledger-message");
 const ledgerFilter = document.getElementById("ledger-filter");
 const openLedgerButton = document.getElementById("open-ledger");
 const closeLedgerButton = document.getElementById("close-ledger");
+const addMemoryToggle = document.getElementById("add-memory-toggle");
+const copyContextButton = document.getElementById("copy-context");
+const ledgerAddForm = document.getElementById("ledger-add-form");
+const ledgerAddInput = document.getElementById("ledger-add-input");
+const ledgerAddType = document.getElementById("ledger-add-type");
+const ledgerAddCancel = document.getElementById("ledger-add-cancel");
 const ledgerTabs = [...document.querySelectorAll("[data-tab]")];
 const desktopSplit = window.matchMedia("(min-width: 980px)");
 
@@ -87,8 +93,20 @@ function syncDesktopLedgerOnConnect() {
 }
 
 function refreshLedgerIfOpen() {
-	if (ledgerPanel.hidden || ledgerPanel.querySelector(".ledger-edit")) return;
+	if (ledgerPanel.hidden || ledgerPanel.querySelector(".ledger-edit") || !ledgerAddForm.hidden) return;
 	void loadLedger({ silent: true });
+}
+
+function openAddForm() {
+	ledgerAddForm.hidden = false;
+	addMemoryToggle.setAttribute("aria-expanded", "true");
+	ledgerAddInput.focus();
+}
+
+function closeAddForm() {
+	ledgerAddForm.hidden = true;
+	addMemoryToggle.setAttribute("aria-expanded", "false");
+	ledgerAddInput.value = "";
 }
 
 // 导出：带着口令取回文档，在页面里存成文件，不经过地址栏。
@@ -247,14 +265,26 @@ function memoryCard(memory, active) {
 	card.append(headline);
 
 	const meta = active ? [] : [TYPE_LABELS[memory.type] ?? memory.type];
+	const mcpClient = mcpClientOf(memory.source);
 	const learned = dateOf(memory.source);
 	if (learned) meta.push(`${learned}记`);
-	if (memory.origin === "said")
-		meta.push(memory.quote ? `亲口说：“${memory.quote}”` : memory.source.startsWith("“关于我”页") ? "你在这里改的" : "亲口说");
-	else if (memory.origin === "external") meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
-	else if (memory.origin === "inferred")
+	if (memory.origin === "said") {
+		meta.push(
+			memory.quote
+				? `亲口说：“${memory.quote}”`
+				: memory.source.startsWith("“关于我”页")
+					? "你在这里改的"
+					: memory.source.startsWith("手动记下")
+						? "手动记下"
+						: "亲口说",
+		);
+	} else if (memory.origin === "external") {
+		meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
+	} else if (memory.origin === "inferred") {
 		meta.push(memory.confirmedAt ? `推断，你 ${dateOf(memory.confirmedAt) || memory.confirmedAt}确认过` : "助理推断，待核实");
-	else if (memory.source.includes("读过外部内容")) meta.push("那段对话读过网页等外部内容");
+	} else if (memory.source.includes("读过外部内容")) {
+		meta.push("那段对话读过网页等外部内容");
+	}
 	if (!active) {
 		if (memory.invalidatedAt) meta.push(`${dateOf(memory.invalidatedAt) || memory.invalidatedAt}作废`);
 		if (memory.reason) meta.push(`原因：${memory.reason}`);
@@ -263,7 +293,12 @@ function memoryCard(memory, active) {
 			meta.push(by ? `由“${by.content}”取代` : `由 ${memory.replacedBy} 取代`);
 		}
 	}
-	if (meta.length > 0) card.append(element("p", "ledger-meta", meta.join(" · ")));
+	if (mcpClient || meta.length > 0) {
+		const metaRow = element("p", "ledger-meta");
+		if (mcpClient) metaRow.append(element("span", "source-badge", mcpClient));
+		if (meta.length > 0) metaRow.append(element("span", "", meta.join(" · ")));
+		card.append(metaRow);
+	}
 
 	const actions = element("div", "ledger-actions");
 	if (pending) {
@@ -530,6 +565,47 @@ openLedgerButton.addEventListener("click", () => {
 	void openLedgerWith("", true);
 });
 closeLedgerButton.addEventListener("click", closeLedger);
+addMemoryToggle.addEventListener("click", () => {
+	if (ledgerAddForm.hidden) openAddForm();
+	else closeAddForm();
+});
+ledgerAddCancel.addEventListener("click", closeAddForm);
+ledgerAddInput.addEventListener("keydown", (event) => {
+	if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+		event.preventDefault();
+		ledgerAddForm.requestSubmit();
+	}
+	if (event.key === "Escape") {
+		event.preventDefault();
+		event.stopPropagation();
+		closeAddForm();
+	}
+});
+ledgerAddForm.addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const content = ledgerAddInput.value.trim();
+	if (!content) {
+		ledgerAddInput.focus();
+		return;
+	}
+	const type = ledgerAddType.value;
+	const submitBtn = ledgerAddForm.querySelector('button[type="submit"]');
+	if (submitBtn) submitBtn.disabled = true;
+	ledgerTab = "about";
+	ledgerFocus = null;
+	await runAction("/memory/add", { content, type });
+	if (submitBtn) submitBtn.disabled = false;
+	if (!ledgerMessage.textContent.startsWith("没成功")) closeAddForm();
+});
+copyContextButton.addEventListener("click", async () => {
+	ledgerMessage.textContent = "";
+	try {
+		await window.connectView?.copyContext();
+		ledgerMessage.textContent = "已复制个人上下文，可直接粘贴给豆包、Kimi 或 ChatGPT。";
+	} catch {
+		ledgerMessage.textContent = "复制没成功，请检查连接。";
+	}
+});
 document.getElementById("export-ledger").addEventListener("click", async () => {
 	ledgerMessage.textContent = "";
 	try {
@@ -558,6 +634,9 @@ syncWorkspaceLayout();
 // 供 page.js 调用的活页接口。
 window.ledgerView = {
 	openWith: openLedgerWith,
+	openAdd: () => {
+		void openLedger({ focusSearch: false, silent: true }).then(() => openAddForm());
+	},
 	focusHistory: focusMemoryHistory,
 	hideForLogin: hideLedgerForLogin,
 	syncDesktopOnConnect: syncDesktopLedgerOnConnect,
@@ -573,4 +652,22 @@ window.ledgerView = {
 /** 推断的记忆分成“待核实”和“你确认过”，标记不一样。 */
 function shownOriginOf(memory) {
 	return memory.origin === "inferred" && memory.confirmedAt ? "confirmed" : memory.origin;
+}
+
+/** 识别通过 MCP 写入的外部 AI 客户端名称，在活页里展示清晰来源标示。 */
+function mcpClientOf(source) {
+	const match = String(source || "").match(/^(.+?)\s*通过 MCP/);
+	if (!match) return "";
+	const raw = match[1].trim();
+	const aliases = {
+		"claude-code": "Claude Code",
+		"claude code": "Claude Code",
+		"claude-desktop": "Claude Desktop",
+		"claude desktop": "Claude Desktop",
+		codex: "Codex",
+		cursor: "Cursor",
+		antigravity: "Antigravity",
+		"cherry-studio": "Cherry Studio",
+	};
+	return aliases[raw.toLowerCase()] ?? raw;
 }

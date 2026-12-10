@@ -1,114 +1,153 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="68" height="68" alt="Nota Logo" />
+
 # Nota
 
-一个轻量的自托管私人助理：一个 API key 就能跑，国内直接用。它记得的每件事，都摆在对话旁边的记忆活页里，看得见出处、改得回去。
+**给 Claude Code、Codex、Cursor 等 AI 工具共用的本地透明记忆工作台**
 
-![桌面双栏工作台：左侧无气泡笔记式对话与记忆依据，右侧实时同步的记忆活页](docs/images/workspace.png)
+0 key 即可一键接入多款 AI · 本机一处删改全员同步 · 本地 Markdown + Git 步步可撤
 
-## 3 分钟上手
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-235a4e.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Node-%3E%3D22.19-235a4e.svg" alt="Node >= 22.19" />
+  <img src="https://img.shields.io/badge/MCP-Native-235a4e.svg" alt="MCP Native" />
+  <img src="https://img.shields.io/badge/API%20Key-Optional%20(0--Key)-494138.svg" alt="0-Key Ready" />
+</p>
 
-需要先装好 [Git](https://git-scm.com) 和 [Node.js](https://nodejs.org)（22.19 以上），再准备一个模型的 API key，推荐 [DeepSeek](https://platform.deepseek.com/api_keys)，充几块钱能用很久。
+<p>
+  <a href="#1-分钟上手无需-api-key">快速开始</a> ·
+  <a href="#一键接入哪些-ai">接入其他 AI</a> ·
+  <a href="#特色--斜杠指令">斜杠指令</a> ·
+  <a href="docs/mcp.md">MCP 接入文档</a> ·
+  <a href="docs/deploy.md">服务器部署</a>
+</p>
 
-**Windows**：打开 PowerShell，粘贴这一行：
+</div>
+
+<br />
+
+![Nota 跨 AI 记忆工作台：极简纸面双栏，右侧实时同步的记忆活页与客户端来源标示](docs/images/workspace.png)
+
+## 为什么做 Nota
+
+同时用 Claude Code、Codex、Cursor、豆包、Kimi 的时候，每个工具的记忆互相隔离：刚在一个软件里交代完编码习惯和项目约束，切到另一个又像第一次见面。就算某个产品自带记忆功能，也大多是黑盒，看不到记了什么、记错了也没法精准回滚。
+
+Nota 把记忆抽出来，变成一份归你自己掌控、所有 AI 共用的本地透明账本：
+
+| 核心能力 | 解决什么问题 |
+|---|---|
+| **跨 AI 共享记忆 + 一键接入** | 通过标准 MCP 让 Claude Code、Codex、Cursor、Claude Desktop、Antigravity 共用同一份记忆；写前自动备份 `.nota-bak`。网页版 AI 支持一键复制个人上下文 |
+| **本机总控台，一处删改全同步** | 右侧记忆活页标清每条来自哪个客户端（`Claude Code` / `Codex` / `Cursor` / `手动记下`），随时查找、补记、改写或作废，所有已接入的 Agent 实时同步 |
+| **特色 `/` 斜杠指令系统** | 输入 `/` 呼出指令菜单，支持中文关键词筛选、`Tab` 补全和 `Esc` 分层关闭，全程手不离键盘 |
+| **本地明文 + Git 可撤回** | 底层就是硬盘里的 Markdown + Git 仓库；区分亲口说（附原话）、AI 推断（先放待核实）和网页资料，任何一次改动都能一键撤销 |
+| **0 key 起步，带 key 变聊天系统** | 不配任何 API key 就能直接连接各路 Agent 当记忆底座；按需填一个模型 key，左侧立刻解锁内置对话和自动记忆提炼 |
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/connect-panel.png" alt="一键接入面板：自动检测本机 Claude Code、Codex、Cursor 等客户端并支持复制个人上下文" />
+      <br /><sub><b>一键接入本机 AI 工具</b>：自动检测已安装客户端，支持写前备份与网页 AI 上下文复制</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/workspace-dark.png" alt="深色纸面工作台：支持顶栏按钮或 /theme 随时切换深浅色" />
+      <br /><sub><b>按需开启内置对话</b>：填 key 解锁左侧问答与记忆依据脚注，支持浅色 / 深色切换</sub>
+    </td>
+  </tr>
+</table>
+
+## 1 分钟上手（无需 API Key）
+
+环境要求：[Git](https://git-scm.com) 与 [Node.js](https://nodejs.org)（22.19 及以上）。
+
+**Windows（PowerShell）**
 
 ```powershell
 irm https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.ps1 | iex
 ```
 
-**Mac、Linux**：打开终端，粘贴这一行：
+**macOS / Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.sh | sh
 ```
 
-装好后浏览器会自动打开。第一次会让你填称呼、选模型、填 key，填完就能聊。
+安装完成后浏览器会自动打开 Nota 工作台：
 
-以后启动：
+1. **接入本机 AI**：点右上角 **接入 AI**，按需一键接入 Claude Code、Codex、Cursor、Claude Desktop 或 Antigravity（也可以在终端运行 `npm run connect -- --all`）。
+2. **手动补记与同步**：在右侧记忆活页点 **记一条**，写下偏好或项目背景，所有已接入的 AI 立刻生效。
+3. **网页版 AI 兜底**：点 **复制上下文**（或发 `/copy`），直接粘贴给豆包、Kimi 或 ChatGPT。
+4. **开启内置对话（可选）**：点页面上的 **配置模型 key**，填入 [DeepSeek](https://platform.deepseek.com/api_keys) 等模型 key，左侧立刻变成完整聊天系统。
 
-- **Windows**：双击 `用户文件夹\assistant\app\start-assistant.bat`。助理在右下角托盘里运行，没有黑窗口；右键图标可以打开、设置开机自动启动、退出。
-- **Mac、Linux**：运行 `cd ~/assistant/app && npm start`，关闭时在那个窗口按 Ctrl+C 或 Q。
+日常启动方式：
 
-退出时助理会先把这段对话整理进记忆。再运行一次上面那行安装命令，就是更新到最新版。
+- **Windows**：双击 `用户文件夹\assistant\app\start-assistant.bat`（托盘静默运行，无黑窗口）。
+- **macOS / Linux**：运行 `cd ~/assistant/app && npm start`，按 `Ctrl+C` 或 `Q` 退出。
 
-## 它记得的事，你都管得了
+## 一键接入哪些 AI
 
-很多助理都会说“我记住你了”，但你看不到它到底记了什么、凭什么这么说、记错了怎么撤。这里把记忆直接摊在明面上：
+| 客户端 | 接入方式 | 写入位置 / 说明 |
+|---|---|---|
+| **Claude Code** | 一键接入 / 复制 CLI 命令 | `~/.claude.json`（用户级全局生效） |
+| **Codex** | 一键接入 / 复制 CLI 命令 | `~/.codex/config.toml` |
+| **Cursor** | 一键接入 / 复制 JSON | `~/.cursor/mcp.json` |
+| **Claude Desktop** | 一键接入 / 复制 JSON | 桌面端 `claude_desktop_config.json` |
+| **Antigravity** | 一键接入 / 复制 JSON | `~/.gemini/config/mcp_config.json` |
+| **Cherry Studio / 其他 MCP 客户端** | 复制 JSON | 支持任意 stdio MCP 客户端 |
+| **豆包 / Kimi / ChatGPT 网页版** | 一键复制个人上下文 | 生成 10–20 行个人背景摘要，开新对话直接粘贴 |
 
-- **对话旁就是记忆活页**：宽屏打开时，右侧就是你的记忆活页，随对话自动更新（可随时收起，窄屏自动切为独立页）。回答下方写明依据，点一下就能在右侧直接跳到那条记忆的修改记录。
-- **分得清来源**：每条记忆都标明是亲口说（实心点）、助理推断（空心圈）还是来自网页（小方块），亲口说的附上原话。来源由程序对照对话原文判断，不由模型自己编。
-- **推断的要你过目**：助理自己推断出来、你没亲口说过的，先放进“待核实”，每周挑几条问你对不对；在右侧活页里也能随时点“对 / 不对”。
-- **看得出怎么变的**：问“我对喝茶的看法是怎么变的”，助理会按时间讲清每一步和原因；活页里的“变化”一栏也能按话题展开完整时间线。
-- **改得回去、不偷偷改**：每条记忆都是你本地 Git 仓库里的普通文字。记错了直接就地改写或作废，任何一次修改都能单独撤销；整轮回答说错了，发 `/back` 连同这一轮记下的东西一起撤回。新说法与旧记忆冲突、作废或改画像前，都会先问你。
-- **不记模式与随时导出**：发 `/incognito` 开启不记模式，接下来的对话只放内存、不进记忆，关掉后整段清掉；发 `/export` 或点活页里的“导出”，随时带走一份能直接阅读的 Markdown 档案。
-- **越用越干净**：每天自动找出重复和过期的记忆，等你确认再清理；你拒绝过的不会再反复问。
+完整工具清单（`get_profile`、`remember`、`recall`、`memory_timeline`、`forget`、`memory_history`、`undo_change` 及 `nota://about` 资源）与服务器远程 SSH 接入方式见 [docs/mcp.md](docs/mcp.md)。
 
-<table>
-  <tr>
-    <td width="46%" valign="top">
-      <img src="docs/images/timeline.png" alt="偏好变化时间线：按时间列出记下、作废原因与当前生效版本" />
-      <br /><sub>偏好变化时间线：每一步的出处与作废原因</sub>
-    </td>
-    <td width="54%" valign="top">
-      <img src="docs/images/workspace-dark.png" alt="深色纸面工作台：支持顶栏按钮或 /theme 随时切换深浅色" />
-      <br /><sub>深色工作台：默认跟随系统，也可随时手动切换</sub>
-    </td>
-  </tr>
-</table>
+## 特色 `/` 斜杠指令
 
-### 键盘指令为主
+在内置对话模式下，输入 `/` 弹出指令菜单，支持中文关键词过滤与 `Tab` 补全：
 
-在输入框打 `/` 弹出指令菜单，支持用中文关键词过滤和 `Tab` 补全，全程用键盘就能操作。三个核心指令最常用：
-
-| 指令 | 做什么 |
+| 指令 | 作用 |
 |---|---|
-| `/memory [关键词]` | 看记住了什么；带关键词时连修改记录一起看 |
-| `/back [更正内容]` | 撤回上一条回答，这一轮的记忆变化也一起撤销；带上更正内容会接着回答 |
-| `/undo` | 撤销最近一次记忆变化，对话不变 |
+| `/memory [关键词]` | 查看记住了什么；带关键词时连同 Git 修改记录一起列出 |
+| `/connect` | 打开接入其他 AI 面板 |
+| `/copy` | 一键复制个人背景上下文 |
+| `/back [更正内容]` | 撤回上一条回答，连同这一轮产生的记忆变化一起回滚 |
+| `/undo` | 撤销最近一次记忆变化，对话内容不变 |
+| `/incognito [on\|off]` | 开关不记模式（仅放内存，关掉后整段清掉） |
 
-其他指令：`/new` 开始新对话，`/incognito` 开关不记模式，`/about [关键词]` 定位并筛选记忆活页，`/export` 导出记忆，`/theme` 切换深浅色，`/stop`（或按 `Esc`）打断回答，`/status` 看运行状况和花费，`/help` 看全部指令。
-
-## 还能做什么
-
-- **搜索和读网页**：问最新的事会自己去查，给它网址也能读。网页内容会被当作外部内容隔离，读过网页之后要改记忆会先问你，防止网页里藏着的指令借机改你的数据。
-- **翻旧对话**：“上个月我们聊过的那家店叫什么”，它会去翻以前的聊天记录。
-- **花费有上限**：每天默认最多花 1 美元，到了就暂停，第二天恢复。`/status` 能看到今天和最近 7 天花了多少。
+更多指令：`/about [关键词]` 筛选右侧活页，`/new` 开始新对话，`/export` 导出 Markdown 记忆档案，`/theme` 切换浅色 / 深色，`/stop`（或 `Esc`）打断回答，`/status` 查看状态与花费，`/help` 查看全部指令。
 
 ## 放到服务器上，24 小时在线
 
-电脑关了也想用、想在手机上用，就放到一台装了 Docker 的 Linux 服务器上：
+想在多台设备或手机上随时查看与管理记忆，可以部署到装有 Docker 的 Linux 服务器：
 
 ```bash
 git clone https://github.com/jesko2004/assistant-app.git app
 sudo sh app/deploy.sh
 ```
 
-第一次运行会自动生成访问口令并启动。怎么从电脑和手机安全地访问、怎么每晚备份，见 [docs/deploy.md](docs/deploy.md)。
+远程安全访问与每晚自动备份配置见 [docs/deploy.md](docs/deploy.md)。
 
-## 模型
+## 可选内置对话模型
+
+仅在开启 Nota 左侧内置对话时需要填写 API key；纯当跨 AI 记忆底座使用时完全不需要。
 
 | 模型 | 说明 |
 |---|---|
-| DeepSeek V4.1 Flash | 默认，完整测试过，网页搜索也用它的 key |
-| Kimi、MiniMax、小米 MiMo | 支持，没有完整测试 |
-| 智谱 GLM（国际站）、OpenAI、Claude、Gemini | 支持，没有完整测试，国内网络可能连不上 |
+| **DeepSeek V4.1 Flash** | 默认推荐，完整测试过，网页搜索共用它的 key |
+| **Kimi / MiniMax / 小米 MiMo** | 支持，国内直连 |
+| **智谱 GLM / OpenAI / Claude / Gemini** | 支持，可在 `.env` 中通过 `PA_MODEL` 指定 |
 
-用的不是 DeepSeek 时，网页搜索不可用，`/status` 里会写明。也可以在 `.env` 里用 `PA_MODEL` 指定别的模型。
+## 数据与隐私
 
-## 数据在哪
-
-- 程序在 `assistant/app`，你的数据在旁边的 `assistant/data`：记忆、画像、聊天记录、提示词都在里面，是一个 Git 仓库。
-- key 存在 `data/settings.json`，这个文件不进 Git，也不会跟着备份推出去。
-- 可以每晚自动把数据推到你自己的**私有**仓库做备份，见 [docs/deploy.md](docs/deploy.md)。
-- 项目不提供任何服务器，不收集任何数据。模型的调用直接发给你选的服务商。
-
-## 接到别的 AI 应用
-
-记忆可以通过 MCP 接到 Claude 桌面版、Cursor、Cherry Studio 这类应用里，和助理共用同一份记忆：在哪边记的，两边都看得到，每次改动都能在活页里撤销。配置方法见 [docs/mcp.md](docs/mcp.md)。
+- 程序在 `assistant/app`，你的数据在旁边的 `assistant/data`：记忆、画像、聊天记录均为本地明文文件，组成一个独立 Git 仓库。
+- 模型 key 保存在 `data/settings.json`，默认加入 `.gitignore`，不会进入 Git 历史，也不会随备份推送。
+- 内置对话默认每天花费上限 1 美元，随时可通过 `/status` 查看。
+- 更多安全设计细节见 [SECURITY.md](SECURITY.md)。
 
 ## 参与开发
 
-- [docs/development.md](docs/development.md)：怎么改代码、怎么确认没改坏。
-- [docs/plugins.md](docs/plugins.md)：怎么新增工具、渠道和后台服务。
+- [docs/development.md](docs/development.md)：本地开发、代码规范与测试方式。
+- [docs/plugins.md](docs/plugins.md)：如何扩展工具、渠道和后台服务。
 
 ## 许可
 
-[MIT](LICENSE)
+本项目基于 [MIT License](LICENSE) 开源。

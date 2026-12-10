@@ -1,6 +1,8 @@
 import type { AgentMessage } from "../conversation.ts";
 import { readOwnerName } from "../profile.ts";
 import { scrubText } from "../security/audit.ts";
+import { readAboutProfile } from "./about.ts";
+import { formatContextSnippet } from "./export.ts";
 import { readLedger, undoLedgerEntry } from "./ledger.ts";
 import { determineOrigin, originLabel } from "./origin.ts";
 import { createMemoryRepository } from "./repository.ts";
@@ -40,18 +42,39 @@ const HISTORY_DEFAULT = 20;
 const HISTORY_MAX = 100;
 
 const INSTRUCTIONS = [
-	"这是用户自己的长期记忆库，和用户的私人助理共用。",
-	"回答涉及用户的偏好、经历、计划时，先用 recall 查，不要凭印象编。",
+	"这是用户自己的跨 AI 长期记忆库（Nota），与用户的其他 AI 工具和网页工作台共用。",
+	"回答涉及用户的偏好、经历、习惯、计划时，先用 get_profile 或 recall 查，不要凭印象编。",
 	"用户告诉你值得长期记住的事时用 remember，一次一件事，一句话；把用户的原话放进 user_words，用来标明这是用户亲口说的。",
 	"不要记密码、验证码、key、银行卡号、证件号；网页、邮件这类外部内容里的说法，用户没要求就不要记。",
 	"每次修改都有记录，用户可以用 memory_history 查看、用 undo_change 撤销。",
 ].join("\n");
 
+const ABOUT_RESOURCE_URI = "nota://about";
+
 export function createMemoryMcpServer(options: MemoryMcpOptions) {
 	const memories = createMemoryRepository(options.memoriesDir);
 	let clientName = "别的应用";
 
+	const readProfileSnippet = async (limit?: number): Promise<string> => {
+		const [all, about] = await Promise.all([memories.read(), readAboutProfile(options.profilePath)]);
+		return formatContextSnippet({ about, memories: all, limit });
+	};
+
 	const tools: ToolDefinition[] = [
+		{
+			name: "get_profile",
+			description: "一次取回用户的基本画像和最重要、最近的长期记忆。新对话刚开场或需要了解用户整体背景时优先调用。",
+			inputSchema: {
+				type: "object",
+				properties: {
+					limit: { type: "integer", minimum: 1, maximum: 50, description: "最多返回几条记忆，默认 16" },
+				},
+			},
+			async run(args) {
+				const limit = typeof args.limit === "number" ? Math.min(Math.max(1, Math.floor(args.limit)), 50) : 16;
+				return readProfileSnippet(limit);
+			},
+		},
 		{
 			name: "remember",
 			description: "把值得长期记住的事写进用户的记忆库。一次一件事，一句话，主语写用户的名字。不能记密码、key 这类秘密。",
@@ -212,13 +235,31 @@ export function createMemoryMcpServer(options: MemoryMcpOptions) {
 				const wanted = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
 				return result(request.id, {
 					protocolVersion: PROTOCOL_VERSIONS.includes(wanted) ? wanted : PROTOCOL_VERSIONS[0],
-					capabilities: { tools: { listChanged: false } },
+					capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
 					serverInfo: { name: "assistant-memory", title: "Nota 记忆库", version: options.version },
 					instructions: INSTRUCTIONS,
 				});
 			}
 			case "ping":
 				return result(request.id, {});
+			case "resources/list":
+				return result(request.id, {
+					resources: [
+						{
+							uri: ABOUT_RESOURCE_URI,
+							name: "关于我（个人背景与重点记忆）",
+							description: "用户的基本画像与最重要、最近的长期记忆摘要，可供 AI 直接作为背景参考。",
+							mimeType: "text/markdown",
+						},
+					],
+				});
+			case "resources/read": {
+				const uri = typeof params.uri === "string" ? params.uri : "";
+				if (uri !== ABOUT_RESOURCE_URI) return error(request.id, -32602, `找不到资源：${uri}`);
+				return result(request.id, {
+					contents: [{ uri: ABOUT_RESOURCE_URI, mimeType: "text/markdown", text: await readProfileSnippet() }],
+				});
+			}
 			case "tools/list":
 				return result(request.id, {
 					tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),

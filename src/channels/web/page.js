@@ -25,6 +25,13 @@ const COMMANDS = [
 	{ name: "/back", hint: "[更正内容]", desc: "撤回上一条回答，这一轮的记忆变化也一起撤销", keywords: "撤回 退回 重说 错了 back" },
 	{ name: "/undo", hint: "", desc: "撤销最近一次记忆变化，对话不变", keywords: "撤销 还原 恢复 undo" },
 	{ name: "/about", hint: "[关键词]", desc: "打开“关于我”和记忆账本，带关键词直接筛选", keywords: "关于我 账本 档案 记忆 about ledger" },
+	{ name: "/connect", hint: "", desc: "接入 Claude Code、Codex、Cursor 等其他 AI", keywords: "接入 连接 mcp claude codex cursor connect" },
+	{
+		name: "/copy",
+		hint: "",
+		desc: "复制个人背景上下文，粘贴给豆包 / Kimi / ChatGPT",
+		keywords: "复制 上下文 背景 豆包 kimi chatgpt copy context",
+	},
 	{ name: "/incognito", hint: "[on|off]", desc: "开关不记模式，这段对话不进记忆、关掉就清掉", keywords: "不记 隐私 无痕 悄悄话 incognito" },
 	{ name: "/new", hint: "", desc: "整理当前对话的记忆，开始新对话", keywords: "新对话 清空 重开 整理 new" },
 	{ name: "/export", hint: "", desc: "把记得的事、出处和修改记录导出成文档", keywords: "导出 下载 备份 文档 export" },
@@ -39,6 +46,7 @@ let replyBubble = null;
 let replyText = "";
 let busy = false;
 let connected = false;
+let chatReady = true;
 let incognitoOn = false;
 let generation = 0;
 const confirmCards = new Map();
@@ -109,7 +117,7 @@ function scrollToEnd() {
 }
 
 function addMessage(className) {
-	log.querySelector(".empty")?.remove();
+	log.querySelector(".empty:not(.workbench-home)")?.remove();
 	const element = document.createElement("div");
 	element.className = `message ${className}`;
 	log.append(element);
@@ -323,15 +331,18 @@ function setStatus(text, bad = false) {
 
 function refreshStatus() {
 	if (!connected) return;
-	setStatus(busy ? "处理中" : "已连接");
+	if (busy) setStatus("处理中");
+	else setStatus(chatReady ? "已连接" : "记忆底座模式");
 }
 
 function renderSnapshot(snapshot) {
+	chatReady = snapshot.chatReady !== false;
 	log.replaceChildren();
 	confirmCards.clear();
 	refreshHint();
 	replyBubble = null;
 	replyText = "";
+	if (!chatReady) showWorkbenchHome();
 	for (const entry of snapshot.history) {
 		if (entry.kind === "user") addUser(entry.text);
 		else if (entry.kind === "assistant") addAssistant(entry.text, entry.footer);
@@ -341,53 +352,202 @@ function renderSnapshot(snapshot) {
 	for (const confirm of snapshot.confirms) addConfirm(confirm);
 	setAnswering(Boolean(snapshot.answering));
 	setIncognito(Boolean(snapshot.incognito));
+	if (window.connectView) window.connectView.syncVisibility();
+	else composer.hidden = !chatReady;
+	refreshStatus();
 	if (log.childElementCount === 0) showEmpty();
 }
 
-// 空白页：编辑式开篇和三条细线引导，不再用“可以这样开始”的模板胶囊。
-const STARTERS = [
-	{ tag: "记一条习惯", text: "记住：我不吃香菜", kind: "send" },
-	{ tag: "核对记忆", text: "你现在都记得我哪些事？", kind: "send" },
-	{ tag: "快捷指令", text: "输入 / 打开全部指令菜单", kind: "slash" },
-];
+// 空白页：右上角和右侧活页功能已齐备，主纸面只留安静的 Nota 标识，不摆 AI 模板式快捷卡片。
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createNotaLogo(className) {
+	const svg = document.createElementNS(SVG_NS, "svg");
+	svg.setAttribute("viewBox", "0 0 32 32");
+	svg.setAttribute("aria-hidden", "true");
+	svg.setAttribute("class", className);
+
+	const rect = document.createElementNS(SVG_NS, "rect");
+	rect.setAttribute("class", "brand-mark-bg");
+	rect.setAttribute("x", "2");
+	rect.setAttribute("y", "2");
+	rect.setAttribute("width", "28");
+	rect.setAttribute("height", "28");
+	rect.setAttribute("rx", "8");
+
+	const path = document.createElementNS(SVG_NS, "path");
+	path.setAttribute("class", "brand-mark-stroke");
+	path.setAttribute("d", "M10 22V10L22 22V15.5");
+
+	const dot = document.createElementNS(SVG_NS, "circle");
+	dot.setAttribute("class", "brand-mark-dot");
+	dot.setAttribute("cx", "22");
+	dot.setAttribute("cy", "10");
+	dot.setAttribute("r", "2.2");
+
+	svg.append(rect, path, dot);
+	return svg;
+}
+
+function createBrandHeader() {
+	const brand = document.createElement("div");
+	brand.className = "empty-brand";
+	const name = document.createElement("span");
+	name.textContent = "Nota";
+	brand.append(createNotaLogo("brand-mark hero"), name);
+	return brand;
+}
 
 function showEmpty() {
+	if (!chatReady) {
+		showWorkbenchHome();
+		return;
+	}
 	const empty = document.createElement("div");
 	empty.className = "empty";
-	const title = document.createElement("p");
-	title.className = "empty-title";
-	title.textContent = "开始一段新对话";
-	const lead = document.createElement("p");
-	lead.className = "empty-lead";
-	lead.textContent = "聊到的习惯、偏好和决定会整理到右侧记忆活页；每条标明出处，记错了随时可改可撤。";
-	const starters = document.createElement("div");
-	starters.className = "starters";
-	for (const item of STARTERS) {
-		const row = document.createElement("button");
-		row.type = "button";
-		row.className = "starter-row";
-		const tag = document.createElement("span");
-		tag.className = "starter-tag";
-		tag.textContent = item.tag;
-		const text = document.createElement("span");
-		text.className = "starter-text";
-		text.textContent = item.text;
-		row.append(tag, text);
-		row.addEventListener("click", () => {
-			if (item.kind === "slash") {
-				input.value = "/";
-				input.focus();
-				resizeInput();
-				updateSlashMenu();
+	empty.append(createBrandHeader());
+	log.append(empty);
+}
+
+/** 零 key 模式：同样只留安静的 Nota 标识；因为没有底部对话框，仅附一个按需开启对话的轻入口。 */
+function showWorkbenchHome() {
+	const box = document.createElement("div");
+	box.className = "empty workbench-home";
+
+	const setupHost = document.createElement("div");
+	setupHost.className = "inline-setup-host";
+	setupHost.hidden = true;
+
+	let setupLoaded = false;
+	const setupToggle = document.createElement("button");
+	setupToggle.type = "button";
+	setupToggle.className = "quiet workbench-setup-link";
+	setupToggle.textContent = "配置模型 key";
+	setupToggle.addEventListener("click", () => {
+		setupHost.hidden = !setupHost.hidden;
+		setupToggle.textContent = setupHost.hidden ? "配置模型 key" : "收起模型配置";
+		if (!setupHost.hidden && !setupLoaded) {
+			setupLoaded = true;
+			void renderInlineSetup(setupHost);
+		}
+	});
+
+	box.append(createBrandHeader(), setupToggle, setupHost);
+	log.append(box);
+}
+
+async function renderInlineSetup(host) {
+	const loading = document.createElement("p");
+	loading.className = "setup-note";
+	loading.textContent = "正在读取可选模型……";
+	host.replaceChildren(loading);
+
+	let data;
+	try {
+		const response = await fetch("/setup/options", { headers: { Authorization: `Bearer ${token}` } });
+		if (!response.ok) throw new Error(String(response.status));
+		data = await response.json();
+	} catch {
+		loading.textContent = "当前环境未开启在线配置，可在 .env 里填写 DEEPSEEK_API_KEY 后重启。";
+		return;
+	}
+
+	const form = document.createElement("form");
+	form.className = "setup inline-setup";
+
+	const modelLabel = document.createElement("label");
+	modelLabel.setAttribute("for", "inline-model");
+	modelLabel.textContent = "选择模型";
+	const modelSelect = document.createElement("select");
+	modelSelect.id = "inline-model";
+	for (const choice of data.choices ?? []) {
+		const option = document.createElement("option");
+		option.value = choice.spec;
+		option.textContent = choice.label;
+		modelSelect.append(option);
+	}
+	modelSelect.value = data.current || data.choices?.[0]?.spec || "";
+
+	const keyHint = document.createElement("p");
+	keyHint.className = "setup-note";
+	const syncHint = () => {
+		const selected = (data.choices ?? []).find((choice) => choice.spec === modelSelect.value);
+		keyHint.replaceChildren();
+		if (!selected) return;
+		if (selected.overseas) keyHint.append("这个模型需要能访问海外接口。");
+		if (selected.keyUrl) {
+			keyHint.append("申请 key：");
+			const link = document.createElement("a");
+			link.href = selected.keyUrl;
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+			link.textContent = selected.keyUrl;
+			keyHint.append(link);
+		}
+	};
+	modelSelect.addEventListener("change", syncHint);
+	syncHint();
+
+	const keyLabel = document.createElement("label");
+	keyLabel.setAttribute("for", "inline-apikey");
+	keyLabel.textContent = "API Key";
+	const keyInput = document.createElement("input");
+	keyInput.id = "inline-apikey";
+	keyInput.type = "password";
+	keyInput.autocomplete = "off";
+	keyInput.placeholder = "粘贴对应服务商的 API Key";
+
+	const nameLabel = document.createElement("label");
+	nameLabel.setAttribute("for", "inline-name");
+	nameLabel.textContent = "怎么称呼你（可选）";
+	const nameInput = document.createElement("input");
+	nameInput.id = "inline-name";
+	nameInput.type = "text";
+	nameInput.maxLength = 20;
+	nameInput.value = data.name ?? "";
+	nameInput.placeholder = "例如：Andy";
+
+	const errorLine = document.createElement("p");
+	errorLine.className = "setup-error";
+	errorLine.setAttribute("role", "alert");
+
+	const submitRow = document.createElement("div");
+	submitRow.className = "workbench-actions";
+	const submitBtn = document.createElement("button");
+	submitBtn.type = "submit";
+	submitBtn.className = "approve";
+	submitBtn.textContent = "测试并开启内置对话";
+	submitRow.append(submitBtn);
+
+	form.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		errorLine.textContent = "";
+		submitBtn.disabled = true;
+		submitBtn.textContent = "正在测试 key……";
+		try {
+			const response = await api("/setup", {
+				model: modelSelect.value,
+				apiKey: keyInput.value.trim(),
+				name: nameInput.value.trim(),
+			});
+			const result = await response.json().catch(() => ({}));
+			if (!response.ok) {
+				errorLine.textContent = result.error ?? "配置没成功，请检查 key。";
+				submitBtn.disabled = false;
+				submitBtn.textContent = "测试并开启内置对话";
 				return;
 			}
-			void sendText(item.text);
-			input.focus();
-		});
-		starters.append(row);
-	}
-	empty.append(title, lead, starters);
-	log.append(empty);
+			keyInput.value = "";
+		} catch {
+			errorLine.textContent = "没发出去，请检查连接。";
+			submitBtn.disabled = false;
+			submitBtn.textContent = "测试并开启内置对话";
+		}
+	});
+
+	form.append(modelLabel, modelSelect, keyHint, keyLabel, keyInput, nameLabel, nameInput, errorLine, submitRow);
+	host.replaceChildren(form);
+	keyInput.focus();
 }
 
 function setIncognito(on) {
@@ -443,6 +603,20 @@ function handleEvent(event) {
 		case "incognito":
 			setIncognito(event.on);
 			break;
+		case "chat-ready":
+			chatReady = Boolean(event.ready);
+			if (window.connectView) window.connectView.syncVisibility();
+			else composer.hidden = !chatReady;
+			refreshStatus();
+			if (chatReady) {
+				log.querySelector(".workbench-home")?.remove();
+				if (log.childElementCount === 0) showEmpty();
+				if (!composer.hidden) input.focus();
+			} else if (!log.querySelector(".workbench-home")) {
+				log.querySelector(".empty")?.remove();
+				showWorkbenchHome();
+			}
+			break;
 	}
 }
 
@@ -482,6 +656,7 @@ function showLogin(message) {
 	forgetToken();
 	connected = false;
 	closeSlashMenu();
+	window.connectView?.hideForLogin();
 	window.ledgerView?.hideForLogin();
 	setStatus("需要口令", true);
 	composer.hidden = true;
@@ -492,9 +667,9 @@ function showLogin(message) {
 
 function showChat() {
 	login.hidden = true;
-	composer.hidden = false;
+	composer.hidden = !chatReady || Boolean(window.connectView?.isOpen());
 	window.ledgerView?.syncDesktopOnConnect();
-	input.focus();
+	if (!composer.hidden) input.focus();
 }
 
 // ---- 主题切换 ----
@@ -720,10 +895,21 @@ composer.addEventListener("submit", async (event) => {
 	input.value = "";
 	resizeInput();
 
-	// 网页本地指令：直接打开账本或导出文档，不用走对话接口。
+	// 网页本地指令：直接打开账本、接入面板、复制上下文或导出文档，不用走对话接口。
 	if (text === "/about" || text.startsWith("/about ") || text === "/ledger" || text.startsWith("/ledger ")) {
 		const keyword = text.replace(/^\/(?:about|ledger)\s*/, "").trim();
 		void window.ledgerView?.openWith(keyword);
+		return;
+	}
+	if (text === "/connect") {
+		void window.connectView?.open();
+		return;
+	}
+	if (text === "/copy") {
+		void window.connectView?.copyContext().then(
+			() => addNotice("已复制个人上下文，直接粘贴给豆包、Kimi 或 ChatGPT 即可。"),
+			() => addNotice("复制没成功，请检查连接。"),
+		);
 		return;
 	}
 	if (text === "/export") {
@@ -841,8 +1027,13 @@ document.addEventListener("keydown", (event) => {
 			closeSlashMenu();
 			return;
 		}
+		if (window.connectView?.isOpen()) {
+			event.preventDefault();
+			window.connectView.close();
+			return;
+		}
 		if (window.ledgerView?.isOpen()) {
-			if (document.activeElement?.classList.contains("ledger-edit")) return;
+			if (document.activeElement?.classList.contains("ledger-edit") || document.activeElement?.closest("#ledger-add-form")) return;
 			if (!window.ledgerView.isDesktopSplit()) {
 				event.preventDefault();
 				window.ledgerView.close();
@@ -850,7 +1041,7 @@ document.addEventListener("keydown", (event) => {
 			}
 			if (window.ledgerView.contains(document.activeElement)) {
 				event.preventDefault();
-				input.focus();
+				if (!composer.hidden) input.focus();
 				return;
 			}
 		}
@@ -866,6 +1057,8 @@ document.addEventListener("keydown", (event) => {
 		!event.metaKey &&
 		!event.altKey &&
 		login.hidden &&
+		!composer.hidden &&
+		!window.connectView?.isOpen() &&
 		(window.ledgerView?.isChatVisible() ?? true) &&
 		document.activeElement !== input &&
 		!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "")

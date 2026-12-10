@@ -931,3 +931,39 @@ test("/incognito 和 /stop 指令：可以纯靠指令开关不记模式，没�
 	await assistant.handleMessage("/stop", app);
 	assert.equal(app.sent.at(-1), "现在没有正在写的回答。");
 });
+
+test("零 key 记忆底座模式：不建会话也能启动、手动记一条、生成个人上下文，发对话会温柔引导", async () => {
+	let sessionCreated = 0;
+	const zeroAssistant = await createAssistant({
+		memories,
+		memoriesDir: memoriesDir(),
+		logsDir: join(repo, "logs"),
+		dailyCutHour: 4,
+		hasModel: () => false,
+		extractMemories: async () => undefined,
+		createSession: async () => {
+			sessionCreated++;
+			throw new Error("零 key 模式下不应创建模型会话");
+		},
+	});
+	try {
+		assert.equal(zeroAssistant.isChatReady(), false);
+		assert.equal(sessionCreated, 0);
+
+		assert.equal(await zeroAssistant.addMemory("  回答先给结论  ", "preference"), "已记住：回答先给结论");
+		await assert.rejects(zeroAssistant.addMemory("回答先给结论", "preference"), /已经记过了/);
+		await assert.rejects(zeroAssistant.addMemory("密码是 sk-1234567890abcdef1234", "fact"), /密码或密钥/);
+
+		const snippet = await zeroAssistant.contextSnippet();
+		assert.match(snippet, /- \[偏好\] 回答先给结论（亲口说）/);
+
+		await zeroAssistant.handleMessage("/memory", app);
+		assert.match(app.sent.at(-1) ?? "", /回答先给结论/);
+
+		await zeroAssistant.handleMessage("你好", app);
+		assert.match(app.sent.at(-1) ?? "", /记忆底座模式/);
+		assert.equal(sessionCreated, 0);
+	} finally {
+		await zeroAssistant.close();
+	}
+});

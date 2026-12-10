@@ -21,18 +21,21 @@ let context: PluginContext;
 let alerts: string[];
 
 const assistant: Assistant = {
+	isChatReady: () => true,
 	async handleMessage() {},
 	async forgetMemory() {},
 	ledger: async () => ({ memories: [], entries: [] }),
 	timeline: async (topic) => (topic ? { events: [] } : { groups: [] }),
 	undoChange: async () => "",
 	invalidateMemory: async () => "",
+	addMemory: async () => "",
 	stop: async () => false,
 	async setIncognito() {},
 	isIncognito: () => false,
 	editMemory: async () => "",
 	reviewMemory: async () => "",
 	exportMemories: async () => "",
+	contextSnippet: async () => "",
 	exclusive: (task) => task(),
 	async close() {},
 };

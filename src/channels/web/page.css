@@ -161,6 +161,9 @@ button.quiet:hover:not(:disabled) {
 .composer button,
 .confirm .approve,
 .ledger-actions .approve,
+.workbench-actions .approve,
+.connect-actions .approve,
+.ledger-add-actions .approve,
 .setup button,
 .login button {
 	border-color: var(--accent);
@@ -171,6 +174,9 @@ button.quiet:hover:not(:disabled) {
 .composer button:hover:not(:disabled),
 .confirm .approve:hover:not(:disabled),
 .ledger-actions .approve:hover:not(:disabled),
+.workbench-actions .approve:hover:not(:disabled),
+.connect-actions .approve:hover:not(:disabled),
+.ledger-add-actions .approve:hover:not(:disabled),
 .setup button:hover:not(:disabled),
 .login button:hover:not(:disabled) {
 	border-color: var(--accent);
@@ -202,6 +208,40 @@ button.quiet:hover:not(:disabled) {
 	align-items: center;
 	gap: 12px;
 	min-width: 0;
+}
+
+.brand-lockup {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.brand-mark {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	display: block;
+}
+
+.brand-mark.hero {
+	width: 34px;
+	height: 34px;
+}
+
+.brand-mark-bg {
+	fill: var(--accent);
+}
+
+.brand-mark-stroke {
+	fill: none;
+	stroke: var(--accent-text);
+	stroke-width: 2.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.brand-mark-dot {
+	fill: var(--accent-text);
 }
 
 .bar h1 {
@@ -248,9 +288,11 @@ button.quiet:hover:not(:disabled) {
 	gap: 6px;
 }
 
-.commands #open-ledger[aria-expanded="true"] {
+.commands #open-ledger[aria-expanded="true"],
+.commands #open-connect[aria-expanded="true"] {
 	background: var(--raised);
 	border-color: var(--border-control);
+	color: var(--text);
 }
 
 .commands .incognito-tag {
@@ -308,77 +350,260 @@ button.quiet:hover:not(:disabled) {
 	display: none;
 }
 
-/* 空白页：编辑式开篇，不再放居中“可以这样开始”的模板胶囊。 */
+/* 空白页：主纸面只留居中的 Nota 标识，彻底去掉模板式快捷按钮组。 */
 .empty {
-	margin: 24px 0 auto;
-	padding: 8px 0;
-	text-align: left;
-}
-
-.empty-title {
-	margin: 0;
-	font-size: 20px;
-	font-weight: 600;
-	line-height: 30px;
-	color: var(--text);
-	letter-spacing: -0.01em;
-}
-
-.empty-lead {
-	margin: 8px 0 0;
-	max-width: 52ch;
-	color: var(--secondary);
-	font-size: 14.5px;
-	line-height: 1.7;
-}
-
-.starters {
+	margin: auto;
+	padding: 16px 0 32px;
+	width: 100%;
+	max-width: 440px;
 	display: flex;
 	flex-direction: column;
-	margin-top: 22px;
-	border-top: 1px solid var(--line);
+	align-items: center;
+	text-align: center;
 }
 
-/* 笔记横线条目，取代 AI 示范胶囊按钮。 */
-.starter-row {
+.empty-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+	font-size: 30px;
+	font-weight: 600;
+	line-height: 1.2;
+	letter-spacing: -0.02em;
+	color: var(--text);
+}
+
+.workbench-setup-link {
+	margin-top: 14px;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.inline-setup-host {
+	width: 100%;
+	text-align: left;
+	margin-top: 18px;
+	padding: 18px;
+	border: 1px solid var(--border-control);
+	border-left: 3px solid var(--accent);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+}
+
+.inline-setup-host[hidden] {
+	display: none;
+}
+
+/* 零 key 记忆底座主屏 */
+.workbench-home {
+	margin: auto;
+}
+
+.workbench-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	margin-top: 16px;
+}
+
+.workbench-actions button {
+	min-height: 38px;
+	padding: 0 14px;
+}
+
+.inline-setup {
+	max-width: none;
+	margin: 0;
+}
+
+.inline-setup button {
+	margin-top: 0;
+}
+
+/* 接入其他 AI 面板：与左栏纸面一致，细线分条、状态清晰。 */
+.connect-panel {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 24px max(var(--gutter), calc((100% - var(--chat-max)) / 2)) 36px;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.connect-panel[hidden] {
+	display: none;
+}
+
+.connect-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	padding-bottom: 14px;
+	border-bottom: 1px solid var(--line);
+}
+
+.connect-head h2 {
+	margin: 0;
+	font-size: 19px;
+	font-weight: 600;
+	line-height: 28px;
+}
+
+.connect-lead {
+	margin: 6px 0 0;
+	color: var(--secondary);
+	font-size: 14px;
+	line-height: 1.65;
+}
+
+.connect-message {
+	margin: 0;
+	color: var(--accent);
+	font-size: 13.5px;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+
+.connect-message:empty {
+	display: none;
+}
+
+.connect-list {
+	display: flex;
+	flex-direction: column;
+}
+
+.connect-item {
+	padding: 14px 0;
+	border-bottom: 1px solid var(--line);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.connect-item-head {
 	display: flex;
 	align-items: baseline;
 	justify-content: space-between;
-	gap: 16px;
-	width: 100%;
-	min-height: 44px;
-	padding: 10px 6px;
-	border: 0;
-	border-bottom: 1px solid var(--line);
-	border-radius: 0;
-	background: transparent;
-	text-align: left;
-	font-weight: 400;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.connect-item-title {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+}
+
+.connect-name {
+	font-size: 15px;
+	font-weight: 600;
 	color: var(--text);
 }
 
-.starter-row:hover:not(:disabled) {
-	background: var(--raised);
-	border-color: var(--line);
-}
-
-.starter-row:active:not(:disabled) {
-	transform: none;
-}
-
-.starter-tag {
-	flex: none;
+.connect-summary {
+	font-size: 13px;
 	color: var(--muted);
-	font-size: 12.5px;
-	min-width: 68px;
 }
 
-.starter-text {
-	flex: 1;
-	min-width: 0;
-	color: var(--text);
+.connect-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-size: 12px;
+	line-height: 18px;
+	color: var(--muted);
+	background: var(--surface);
+}
+
+.connect-badge.detected {
+	border-color: var(--border-control);
+	color: var(--secondary);
+}
+
+.connect-badge.connected {
+	border-color: var(--accent);
+	color: var(--accent);
+	font-weight: 500;
+}
+
+.connect-path {
+	margin: 0;
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 18px;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
+.connect-note {
+	margin: 0;
+	color: var(--secondary);
+	font-size: 13px;
+	line-height: 20px;
+}
+
+.connect-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	margin-top: 4px;
+}
+
+.connect-actions button {
+	min-height: 32px;
+	padding: 0 11px;
+	font-size: 13px;
+}
+
+.connect-code {
+	margin: 6px 0 0;
+	padding: 10px 12px;
+	overflow-x: auto;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-control);
+	background: var(--surface);
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 19px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.connect-code[hidden] {
+	display: none;
+}
+
+.connect-web-card {
+	margin-top: 4px;
+	padding: 14px 16px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.connect-web-head {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.connect-web-card h3 {
+	margin: 0 0 4px;
 	font-size: 14.5px;
-	white-space: normal;
+	font-weight: 600;
+	line-height: 22px;
 }
 
 .message {
@@ -730,6 +955,8 @@ body.incognito .composer {
 .setup input:focus,
 .setup select:focus,
 .ledger-bar input:focus,
+.ledger-add-form textarea:focus,
+.ledger-add-form select:focus,
 .ledger-edit:focus {
 	border-color: var(--accent);
 	box-shadow: 0 0 0 3px var(--accent-soft);
@@ -880,9 +1107,10 @@ body.incognito .composer {
 
 .ledger-head-row {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: 6px 8px;
 }
 
 .ledger-bar h2 {
@@ -896,8 +1124,71 @@ body.incognito .composer {
 
 .ledger-head-actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 2px;
+}
+
+.ledger-head-actions #add-memory-toggle[aria-expanded="true"] {
+	background: var(--raised);
+	color: var(--text);
+}
+
+/* 手动补记一条：展开在搜索框下方，Enter 保存，Esc 取消。 */
+.ledger-add-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border: 1px solid var(--border-control);
+	border-left: 3px solid var(--accent);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+}
+
+.ledger-add-form[hidden] {
+	display: none;
+}
+
+.ledger-add-form textarea {
+	width: 100%;
+	min-height: 52px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
+	background: var(--bg);
+	padding: 7px 10px;
+	font-size: 13.5px;
+	line-height: 20px;
+	resize: vertical;
+}
+
+.ledger-add-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.ledger-add-form select {
+	min-height: 32px;
+	padding: 0 8px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
+	background: var(--bg);
+	font-size: 13px;
+}
+
+.ledger-add-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.ledger-add-actions button {
+	min-height: 32px;
+	padding: 0 11px;
+	font-size: 13px;
 }
 
 .ledger-bar input {
@@ -1093,12 +1384,26 @@ body.incognito .composer {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0 6px;
+	gap: 4px 6px;
 	margin: 4px 0 0;
 	color: var(--muted);
 	font-size: 12.5px;
 	line-height: 19px;
 	overflow-wrap: anywhere;
+}
+
+/* 外部 MCP 客户端来源标示（如 Claude Code / Codex / Cursor）。 */
+.source-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 6px;
+	border: 1px solid var(--border-control);
+	border-radius: 4px;
+	background: var(--surface);
+	color: var(--secondary);
+	font-size: 11.5px;
+	font-weight: 500;
+	line-height: 18px;
 }
 
 .ledger-details {
@@ -1256,6 +1561,10 @@ body.incognito .composer {
 @media (pointer: coarse), (max-width: 768px) {
 	button,
 	.ledger-bar input,
+	.ledger-add-form select,
+	.ledger-add-actions button,
+	.workbench-actions button,
+	.connect-actions button,
 	.ledger-tabs button,
 	.ledger-actions button,
 	.ledger-filter button,
@@ -1290,11 +1599,6 @@ body.incognito .composer {
 
 	.confirm {
 		margin-left: 0;
-	}
-
-	.starter-row {
-		flex-direction: column;
-		gap: 2px;
 	}
 
 	.slash-item {

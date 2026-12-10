@@ -16,6 +16,7 @@ export const SECURITY_HEADERS = {
 // 图标和“添加到主屏幕”用的应用信息。不含任何数据，不用口令，浏览器取它们时也不会带口令。
 export const APP_ASSETS: Record<string, { file: string; type: string }> = {
 	"/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
+	"/icons/logo.svg": { file: "icons/logo.svg", type: "image/svg+xml" },
 	"/icons/icon-32.png": { file: "icons/icon-32.png", type: "image/png" },
 	"/icons/icon-180.png": { file: "icons/icon-180.png", type: "image/png" },
 	"/icons/icon-192.png": { file: "icons/icon-192.png", type: "image/png" },

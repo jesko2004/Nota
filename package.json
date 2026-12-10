@@ -1,8 +1,27 @@
 {
 	"name": "nota",
 	"version": "0.1.0",
-	"description": "Nota：一个轻量的自托管私人助理，记忆看得见出处、改得回去",
+	"description": "Nota：给 Claude Code、Codex、Cursor 等 AI 工具共用的本地透明记忆工作台（0 key 即可用）",
 	"license": "MIT",
+	"author": "Andy",
+	"homepage": "https://github.com/jesko2004/assistant-app#readme",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/jesko2004/assistant-app.git"
+	},
+	"bugs": {
+		"url": "https://github.com/jesko2004/assistant-app/issues"
+	},
+	"keywords": [
+		"nota",
+		"mcp",
+		"ai-memory",
+		"claude-code",
+		"codex",
+		"cursor",
+		"git",
+		"local-first"
+	],
 	"private": true,
 	"type": "module",
 	"engines": {
@@ -17,6 +36,7 @@
 		"eval": "tsx src/eval/run.ts",
 		"web": "node --disable-warning=ExperimentalWarning src/web.ts",
 		"mcp": "node --disable-warning=ExperimentalWarning src/mcp.ts",
+		"connect": "node --disable-warning=ExperimentalWarning src/connect-cli.ts",
 		"lint": "biome check .",
 		"format": "biome check --write .",
 		"check": "npm run typecheck && npm run lint && npm test",

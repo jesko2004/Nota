@@ -10,13 +10,13 @@ export const webPlugin: Plugin = {
 		const { host, port, token: configuredToken, allowedHosts, openBrowser: shouldOpenBrowser } = api.context.config.web;
 		api.registerChannel({
 			id: "web",
-			async start({ assistant, modelName, quit }) {
+			async start({ assistant, modelName, setup, quit }) {
 				const token = configuredToken ?? (await readOrCreateToken());
-				const channel = createWebChannel({ assistant, token, host, port, allowedHosts });
+				const channel = createWebChannel({ assistant, token, host, port, allowedHosts, setup });
 
 				try {
 					const actualPort = await channel.listen();
-					console.log(`已连接 ${modelName}。`);
+					console.log(assistant.isChatReady() ? `已连接 ${modelName}。` : `已启动 Nota 记忆工作台（${modelName}）。`);
 					console.log(`网页地址：${printableUrl(host, actualPort, token, Boolean(configuredToken))}`);
 					// 在 Docker 里没有窗口可以按。
 					if (process.stdin.isTTY) console.log("关闭助理：在这个窗口按 Ctrl+C 或 Q，会先整理这段对话的记忆。");

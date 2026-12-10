@@ -4,6 +4,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import type { Assistant } from "../../assistant.ts";
 import { answerFromText, type Channel, type ConfirmRequest, type ReplyFooter } from "../../channel.ts";
+import { CLIENT_IDS, type ClientId, type ConnectEnv, connectClient, detectClients } from "../../memory/connect.ts";
+import { MEMORY_TYPES, type MemoryType } from "../../memory/store.ts";
+import type { WebSetupBridge } from "../../plugins/api.ts";
 import { APP_ASSETS, hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
 
 export interface WebChannelOptions {
@@ -14,6 +17,10 @@ export interface WebChannelOptions {
 	port: number;
 	/** 上云时通过域名访问，把域名加在这里。不在名单里的 Host 一律拒绝，防止 DNS 重绑定。 */
 	allowedHosts?: string[];
+	/** 可选的在线配置模型桥接，支持 0 key 启动后在工作台内按需填写 key。 */
+	setup?: WebSetupBridge;
+	/** 测试或自定义环境时可注入客户端配置路径。 */
+	connectEnv?: ConnectEnv;
 }
 
 export interface WebChannel extends Channel {
@@ -41,6 +48,7 @@ const PUBLIC_FILES: Record<string, { file: string; type: string }> = {
 	"/page.js": { file: "page.js", type: "text/javascript; charset=utf-8" },
 	"/page.css": { file: "page.css", type: "text/css; charset=utf-8" },
 	"/ledger.js": { file: "ledger.js", type: "text/javascript; charset=utf-8" },
+	"/connect.js": { file: "connect.js", type: "text/javascript; charset=utf-8" },
 	...APP_ASSETS,
 };
 
@@ -63,6 +71,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 	let server: Server | undefined;
 	let keepalive: NodeJS.Timeout | undefined;
 	let actualPort = options.port;
+	let setupBusy = false;
 
 	const broadcast = (event: object) => {
 		const line = `${JSON.stringify(event)}\n`;
@@ -196,6 +205,25 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			res.end(await options.assistant.exportMemories());
 			return;
 		}
+		if (req.method === "GET" && path === "/context") {
+			res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(await options.assistant.contextSnippet());
+			return;
+		}
+		if (req.method === "GET" && path === "/connect/clients") {
+			return respond(res, 200, { clients: await detectClients(options.connectEnv) });
+		}
+		if (req.method === "GET" && path === "/setup/options") {
+			if (!options.setup) return respond(res, 404, { error: "当前不支持在线配置模型" });
+			const info = await options.setup.options();
+			const choices = info.choices.map(({ spec, label, keyUrl, tested, overseas }) => ({ spec, label, keyUrl, tested, overseas }));
+			return respond(res, 200, {
+				choices,
+				current: info.current,
+				name: info.name,
+				chatReady: options.assistant.isChatReady(),
+			});
+		}
 
 		if (req.method === "POST") {
 			if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
@@ -223,6 +251,14 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 				const id = body.id;
 				return handleLedgerAction(res, () => options.assistant.invalidateMemory(id));
 			}
+			if (path === "/memory/add") {
+				if (typeof body.content !== "string" || body.content.length > 500) return respond(res, 400, { error: "内容不对" });
+				if (typeof body.type !== "string" || !MEMORY_TYPES.includes(body.type as MemoryType)) {
+					return respond(res, 400, { error: "记忆类型不对" });
+				}
+				const { content, type } = body as { content: string; type: MemoryType };
+				return handleLedgerAction(res, () => options.assistant.addMemory(content, type));
+			}
 			if (path === "/memory/edit") {
 				if (typeof body.id !== "string" || !/^m\d+$/.test(body.id)) return respond(res, 400, { error: "记忆编号不对" });
 				if (typeof body.content !== "string" || body.content.length > 500) return respond(res, 400, { error: "内容不对" });
@@ -235,6 +271,19 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 				const { id, correct } = body as { id: string; correct: boolean };
 				return handleLedgerAction(res, () => options.assistant.reviewMemory(id, correct));
 			}
+			if (path === "/connect/apply") {
+				if (typeof body.id !== "string" || !CLIENT_IDS.includes(body.id as ClientId)) {
+					return respond(res, 400, { error: "不认识这个 AI 客户端" });
+				}
+				try {
+					const result = await connectClient(body.id as ClientId, options.connectEnv);
+					const clientsList = await detectClients(options.connectEnv);
+					return respond(res, 200, { ok: true, message: result.message, result, clients: clientsList });
+				} catch (error) {
+					return respond(res, 400, { error: error instanceof Error ? error.message : String(error) });
+				}
+			}
+			if (path === "/setup") return handleSetup(res, body);
 		}
 		respond(res, 404, { error: "没有这个接口" });
 	};
@@ -245,6 +294,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		currentReply,
 		answering,
 		incognito,
+		chatReady: options.assistant.isChatReady(),
 		confirms: [...confirms.values()].map(({ id, request }) => ({ id, request })),
 	});
 
@@ -365,6 +415,28 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		dismissConfirms();
 		respond(res, 202, { ok: true });
 		void enqueue(() => options.assistant.forgetMemory(id, channel));
+	};
+
+	const handleSetup = async (res: ServerResponse, body: Record<string, unknown>) => {
+		if (!options.setup) return respond(res, 404, { error: "当前不支持在线配置模型" });
+		const info = await options.setup.options();
+		const model = typeof body.model === "string" ? body.model : "";
+		const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+		const name = typeof body.name === "string" ? body.name.trim() : "";
+		if (!info.choices.some((choice) => choice.spec === model)) return respond(res, 400, { error: "请从列表里选一个模型" });
+		if (name.length > 20) return respond(res, 400, { error: "名字最多 20 个字" });
+		if (setupBusy) return respond(res, 409, { error: "正在试上一个 key，请稍等" });
+		setupBusy = true;
+		try {
+			const problem = await options.setup.submit({ model, apiKey, name });
+			if (problem) return respond(res, 400, { error: problem });
+			const ready = options.assistant.isChatReady();
+			broadcast({ type: "chat-ready", ready });
+			await channel.send("模型已配置好，现在可以直接在这里对话了。");
+			return respond(res, 200, { ok: true, chatReady: ready });
+		} finally {
+			setupBusy = false;
+		}
 	};
 
 	return channel;

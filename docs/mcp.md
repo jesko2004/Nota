@@ -1,28 +1,67 @@
-# 把记忆接到别的 AI 应用（MCP）
+# 把 Nota 记忆接到其他 AI 工具（MCP）
 
-助理的记忆可以通过 MCP 给别的 AI 应用用，比如 Claude 桌面版、Cursor、Cherry Studio，以及其他支持 MCP 的应用。它们和助理用的是同一份记忆：在别处记下的，助理这边也看得到；每次改动照样有记录，照样能在助理的“记忆”账本里撤销。
+Nota 的本地记忆库通过标准 MCP（stdio）提供给其他 AI 工具使用，包括 **Claude Code**、**Codex**、**Cursor**、**Claude Desktop**、**Antigravity**、**Cherry Studio** 等。无需给 Nota 配置任何模型 API key 即可运行。
 
-## 能做什么
+所有接入的工具共用你电脑上同一份 Markdown + Git 记忆库：在一个工具里记下的偏好和项目决定，切到另一个马上能读到；每次写入或作废都有 Git 提交记录，并在 Nota 网页工作台的记忆活页里标明来自哪个客户端，随时可改可撤。
 
-| 工具 | 做什么 |
-|---|---|
-| `remember` | 记住一件事。带上用户的原话（`user_words`），会标成“亲口说” |
-| `recall` | 按关键词查记忆；不带关键词就列出最重要的几条 |
-| `memory_timeline` | 某个话题的偏好是怎么变的，按时间列出每一步、原因和出处 |
-| `forget` | 作废一条记忆，要写原因，之后还能撤销 |
-| `memory_history` | 看最近的修改记录 |
-| `undo_change` | 撤销某一次修改 |
+## 最快接入方式：一键写入
 
-从别的应用记下的记忆，来源会写成“某某应用 通过 MCP”，在账本里一眼能看出来。
+在 Nota 网页工作台右上角点 **接入 AI**，或直接运行命令行工具：
 
-## 记忆在自己电脑上
+```bash
+# 查看本机扫描结果与各客户端接入命令
+npm run connect
 
-助理装在电脑上（用 [README](../README.md) 里的一行命令装的）时，在应用的 MCP 设置里加一个服务。下面的路径换成你自己的：
+# 一键接入指定客户端（改写已有文件前自动生成 .nota-bak 备份）
+npm run connect -- claude-code
+npm run connect -- codex
+npm run connect -- cursor
+
+# 一键接入所有已检测到的本机客户端
+npm run connect -- --all
+```
+
+不支持 MCP 的网页版 AI（豆包、Kimi、ChatGPT 等），可以在网页工作台点 **复制上下文**（或发 `/copy`），生成 10-20 行个人背景摘要直接粘贴。
+
+## 提供哪些工具与资源
+
+| 类型 | 名称 | 做什么 |
+|---|---|---|
+| Resource | `nota://about` | 用户的个人画像与最重要、最近的生效记忆摘要 |
+| Tool | `get_profile` | 一次取回用户的基本画像和重点长期记忆（新对话开场推荐） |
+| Tool | `remember` | 记住一件事。带上用户原话（`user_words`）会标成“亲口说” |
+| Tool | `recall` | 按关键词查记忆；不带关键词列出最重要的几条 |
+| Tool | `memory_timeline` | 按时间列出某个话题的偏好变化、原因和出处 |
+| Tool | `forget` | 作废一条过期或错误的记忆（不会硬删除，可撤销） |
+| Tool | `memory_history` | 查看最近的 Git 修改记录 |
+| Tool | `undo_change` | 按提交编号撤销某一次修改 |
+
+从外部工具写入的记忆会自动记录来源（如 `Claude Code 通过 MCP，2026-12-10`），并在记忆活页中显示对应的客户端来源标示。
+
+## 手动配置示例
+
+如果不想用一键写入，也可以把下面配置手动加入对应客户端（路径替换为你的实际安装位置）：
+
+### Claude Code（CLI 命令或 `~/.claude.json`）
+
+```bash
+claude mcp add -s user nota -- node --disable-warning=ExperimentalWarning "C:/Users/你的用户名/assistant/app/src/mcp.ts"
+```
+
+### Codex（CLI 命令或 `~/.codex/config.toml`）
+
+```toml
+[mcp_servers.nota]
+command = "node"
+args = ["--disable-warning=ExperimentalWarning", "C:/Users/你的用户名/assistant/app/src/mcp.ts"]
+```
+
+### Cursor / Claude Desktop / Antigravity / Cherry Studio（JSON）
 
 ```json
 {
   "mcpServers": {
-    "memory": {
+    "nota": {
       "command": "node",
       "args": ["--disable-warning=ExperimentalWarning", "C:/Users/你的用户名/assistant/app/src/mcp.ts"]
     }
@@ -30,20 +69,16 @@
 }
 ```
 
-- **Claude 桌面版**：设置 → 开发者 → 编辑配置，把上面的内容合并进 `claude_desktop_config.json`，重启。
-- **Cursor**：设置 → MCP → 添加，或者写进项目里的 `.cursor/mcp.json`。
-- **Cherry Studio**：设置 → MCP 服务器 → 添加，类型选“标准输入输出（stdio）”，命令填 `node`，参数一行一个填上面两项。
-
-数据默认在 `assistant/data`，和助理的一样。要用别的文件夹，在配置里加 `"env": { "PA_DATA_DIR": "文件夹路径" }`。
+数据默认在 `assistant/data`。如果要指向自定义目录，在配置里加 `"env": { "PA_DATA_DIR": "文件夹路径" }`。
 
 ## 记忆在服务器上
 
-助理部署在服务器上时，记忆在服务器的 Docker 卷里，电脑上没有。这时让应用通过 SSH 在服务器上启动 MCP 服务：
+Nota 部署在 Linux 服务器上时，让本地客户端通过 SSH 启动远程 MCP 服务：
 
 ```json
 {
   "mcpServers": {
-    "memory": {
+    "nota": {
       "command": "ssh",
       "args": ["-i", "C:/Users/你的用户名/.ssh/你的密钥", "用户名@服务器地址", "cd ~/app && docker compose exec -T assistant node --disable-warning=ExperimentalWarning src/mcp.ts"]
     }
@@ -51,10 +86,8 @@
 }
 ```
 
-这把密钥要能在服务器上执行命令。如果你按部署文档给 SSH 隧道建过一把只能转发端口的密钥，那把不行，要另建一把。
-
 ## 注意
 
-- 助理和别的应用可以同时开着。两边同时写记忆时会排队，不会撞编号。
-- 别的应用里的模型也能作废、撤销记忆。每次改动都有记录，改错了可以在助理的账本里撤销回来。
-- 别把服务器上的数据复制到电脑上再接 MCP：两份数据会各改各的，对不上。
+- Nota 网页工作台与多个外部 AI 客户端可以同时运行；写入记忆时带跨进程文件锁，不会撞编号。
+- 外部 AI 改错或误删记忆时，随时可以在 Nota 网页的“记录”标签页一键撤销。
+- 不要把服务器上的数据复制一份到本机再接 MCP，否则两份数据会各自演进、无法自动合并。

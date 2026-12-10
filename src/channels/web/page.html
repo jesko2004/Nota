@@ -6,6 +6,7 @@
 		<meta name="color-scheme" content="light dark" />
 		<title>Nota</title>
 		<link rel="stylesheet" href="/page.css" />
+		<link rel="icon" href="/icons/logo.svg" type="image/svg+xml" />
 		<link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png" />
 		<link rel="apple-touch-icon" href="/icons/icon-180.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
@@ -17,11 +18,19 @@
 	<body>
 		<header class="bar">
 			<div class="bar-identity">
-				<h1>Nota</h1>
+				<span class="brand-lockup">
+					<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+						<rect class="brand-mark-bg" x="2" y="2" width="28" height="28" rx="8" />
+						<path class="brand-mark-stroke" d="M10 22V10L22 22V15.5" />
+						<circle class="brand-mark-dot" cx="22" cy="10" r="2.2" />
+					</svg>
+					<h1>Nota</h1>
+				</span>
 				<span id="status" class="status" role="status">连接中</span>
 			</div>
 			<nav class="commands" aria-label="快捷入口">
 				<button type="button" id="incognito" class="incognito-tag" hidden title="不记模式开着，点一下或发 /incognito 关掉">不记中</button>
+				<button type="button" id="open-connect" class="quiet" aria-expanded="false" aria-controls="connect-panel" title="接入 Claude Code、Codex、Cursor 等其他 AI（也可以发 /connect）">接入 AI</button>
 				<button type="button" id="theme-toggle" class="quiet" aria-label="切换深浅色模式" title="切换深浅色模式（也可以发 /theme）">深色</button>
 				<button type="button" id="open-ledger" aria-expanded="false" aria-controls="ledger" title="展开或收起右侧记忆活页（也可以发 /about）">记忆页</button>
 			</nav>
@@ -30,6 +39,31 @@
 		<div id="workspace" class="workspace">
 			<div id="chat-pane" class="chat-pane">
 				<main id="log" class="log" aria-live="polite"></main>
+
+				<section id="connect-panel" class="connect-panel" aria-label="接入其他 AI" hidden>
+					<div class="connect-head">
+						<div>
+							<h2>接入其他 AI</h2>
+							<p class="connect-lead">把你常用的 AI 工具接到同一份本地记忆库，切工具不用再重复交代背景；所有修改都在右侧活页可查可撤。</p>
+						</div>
+						<button type="button" id="close-connect" class="quiet">返回</button>
+					</div>
+					<p id="connect-message" class="connect-message" role="status"></p>
+					<div id="connect-list" class="connect-list"></div>
+					<div class="connect-web-card">
+						<div class="connect-web-head">
+							<div>
+								<h3>网页版 AI（豆包、Kimi、ChatGPT 等）</h3>
+								<p class="connect-note">不支持 MCP 的网页聊天，可以一键复制 10-20 行个人背景摘要，开新对话时直接粘贴。</p>
+							</div>
+							<div class="connect-actions">
+								<button type="button" id="connect-copy-context" class="approve">复制个人上下文</button>
+								<button type="button" id="connect-preview-context" class="quiet">预览内容</button>
+							</div>
+						</div>
+						<pre id="connect-context-preview" class="connect-code" hidden></pre>
+					</div>
+				</section>
 
 				<form id="login" class="login" hidden>
 					<label for="token">访问口令</label>
@@ -63,11 +97,35 @@
 					<div class="ledger-head-row">
 						<h2>记忆活页</h2>
 						<div class="ledger-head-actions">
+							<button type="button" id="add-memory-toggle" class="quiet" aria-expanded="false" aria-controls="ledger-add-form" title="手动补记一条记忆，立即同步给所有已接入的 AI">记一条</button>
+							<button type="button" id="copy-context" class="quiet" title="复制个人背景摘要，粘贴给豆包 / Kimi / ChatGPT（也可以发 /copy）">复制上下文</button>
 							<button type="button" id="export-ledger" class="quiet" title="把记得的事、出处和修改记录导出成文档">导出</button>
 							<button type="button" id="close-ledger" class="quiet">收起</button>
 						</div>
 					</div>
 					<input id="ledger-search" type="search" placeholder="筛选记忆或输入话题" aria-label="筛选记忆和修改记录" />
+					<form id="ledger-add-form" class="ledger-add-form" hidden>
+						<textarea
+							id="ledger-add-input"
+							rows="2"
+							maxlength="100"
+							placeholder="写一句要记住的事，例如：回答先给结论，不要套话"
+							aria-label="新记忆内容"
+						></textarea>
+						<div class="ledger-add-row">
+							<select id="ledger-add-type" aria-label="记忆类型">
+								<option value="preference">偏好</option>
+								<option value="fact">事实</option>
+								<option value="decision">决定</option>
+								<option value="event">事件</option>
+								<option value="person">人物</option>
+							</select>
+							<div class="ledger-add-actions">
+								<button type="submit" class="approve">保存</button>
+								<button type="button" id="ledger-add-cancel" class="quiet">取消</button>
+							</div>
+						</div>
+					</form>
 				</div>
 				<div class="ledger-tabs" role="tablist">
 					<button type="button" role="tab" data-tab="about"></button>
@@ -83,5 +141,6 @@
 
 		<script src="/page.js"></script>
 		<script src="/ledger.js"></script>
+		<script src="/connect.js"></script>
 	</body>
 </html>

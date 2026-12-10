@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readAboutProfile } from "./about.ts";
-import { formatExport } from "./export.ts";
+import { formatContextSnippet, formatExport } from "./export.ts";
 import type { Memory } from "./store.ts";
 
 test("“关于我”的基本信息：只列有中文名、填了的项，列表连起来；读不到时名字是“用户”", async () => {
@@ -82,4 +82,20 @@ test("导出：按类型列出记得的事和出处，作废的写原因和取�
 		markdown,
 		/## 修改记录（1 次，新的在前）\n\n- 2026-11-05 \d{2}:00 作废 m001 「喜欢喝绿茶」，原因：改喝乌龙茶了（后来撤销了）/,
 	);
+});
+
+test("复制个人上下文：只带生效记忆与基本画像，适合粘贴给网页版 AI", () => {
+	const snippet = formatContextSnippet({
+		about: { name: "Andy", fields: [{ label: "城市", value: "杭州" }] },
+		memories: [
+			memory({ id: "m001", content: "喜欢喝绿茶", status: "invalidated" }),
+			memory({ id: "m002", content: "喜欢喝乌龙茶", origin: "said", importance: 4 }),
+			memory({ id: "m003", content: "偏好简洁结论", type: "preference", origin: "inferred", importance: 3 }),
+		],
+	});
+	assert.match(snippet, /称呼：Andy/);
+	assert.match(snippet, /基本信息：城市：杭州/);
+	assert.match(snippet, /- \[偏好\] 喜欢喝乌龙茶（亲口说）/);
+	assert.match(snippet, /- \[偏好\] 偏好简洁结论（推断待核实）/);
+	assert.doesNotMatch(snippet, /喜欢喝绿茶/);
 });

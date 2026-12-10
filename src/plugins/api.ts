@@ -1,7 +1,15 @@
 import type { Assistant } from "../assistant.ts";
+import type { SetupInput } from "../channels/web/setup.ts";
 import type { AppConfig } from "../config.ts";
 import type { MemoryRepository } from "../memory/repository.ts";
+import type { ModelChoice } from "../models.ts";
 import type { TieredTool } from "../security/tiers.ts";
+
+/** 网页工作台里可选的“配置模型 key”桥接：零 key 启动后也能随时填 key 开启内置对话。 */
+export interface WebSetupBridge {
+	options(): Promise<{ choices: ModelChoice[]; current: string; name: string }>;
+	submit(input: SetupInput): Promise<string | undefined>;
+}
 
 /** 插件能用到的东西。 */
 export interface PluginContext {
@@ -24,6 +32,8 @@ export interface Service {
 export interface ChannelHost {
 	assistant: Assistant;
 	modelName: string;
+	/** 可选的模型配置桥接：让网页工作台支持 0 key 启动后随时按需配置模型。 */
+	setup?: WebSetupBridge;
 	/** 让整个程序收尾退出。再调用一次就不等了，直接退出。message 是收尾前要说的话。 */
 	quit(message?: string): void;
 }

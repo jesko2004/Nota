@@ -20,6 +20,8 @@ export interface ConversationOptions {
 	onSessionEnd?: (messages: AgentMessage[], reason: CutReason, sessionId: string) => Promise<object | undefined>;
 	/** 自动切分后通知渠道，手动切分和退出不通知。 */
 	onAutoCut?: (reason: CutReason) => void;
+	/** 延迟到第一条对话消息时再创建会话，方便无模型 key 启动记忆工作台。 */
+	lazySession?: boolean;
 	now?: () => number;
 }
 
@@ -44,7 +46,7 @@ const CHECK_INTERVAL_MS = 60_000;
 /** 管理一段段对话：何时切分、切分时记日志。和具体渠道无关，网页和以后的其他渠道共用。 */
 export async function createConversation(options: ConversationOptions): Promise<Conversation> {
 	const now = options.now ?? Date.now;
-	let session = await options.createSession();
+	let session: ConversationSession | undefined = options.lazySession ? undefined : await options.createSession();
 	let startedAt = now();
 	let lastActivity = now();
 	let closed = false;
@@ -57,7 +59,17 @@ export async function createConversation(options: ConversationOptions): Promise<
 		return result;
 	};
 
+	const ensureSession = async (): Promise<ConversationSession> => {
+		if (!session) {
+			session = await options.createSession();
+			startedAt = now();
+			lastActivity = now();
+		}
+		return session;
+	};
+
 	const endSession = async (reason: CutReason): Promise<boolean> => {
+		if (!session) return false;
 		const messages = session.state.messages;
 		if (!hasConversation(messages)) return false;
 		let extraction: object | undefined;
@@ -79,15 +91,17 @@ export async function createConversation(options: ConversationOptions): Promise<
 	};
 
 	const cutNow = async (reason: CutReason, renew = false): Promise<boolean> => {
+		if (!session) return false;
 		if (!(await endSession(reason)) && !renew) return false;
 		session.dispose();
-		session = await options.createSession();
+		session = options.lazySession ? undefined : await options.createSession();
 		startedAt = now();
 		lastActivity = now();
 		return true;
 	};
 
 	const cutIfDue = async (): Promise<void> => {
+		if (!session) return;
 		if (lastActivity >= latestDailyCut(now(), options.dailyCutHour)) return;
 		if (await cutNow("daily")) options.onAutoCut?.("daily");
 	};
@@ -105,8 +119,9 @@ export async function createConversation(options: ConversationOptions): Promise<
 			enqueue(async () => {
 				// 电脑休眠时定时器不走，所以发消息前按真实时间再查一次。
 				await cutIfDue();
+				const active = await ensureSession();
 				try {
-					await session.prompt(text);
+					await active.prompt(text);
 				} finally {
 					lastActivity = now();
 				}
@@ -120,7 +135,8 @@ export async function createConversation(options: ConversationOptions): Promise<
 				closed = true;
 				clearInterval(timer);
 				await endSession("exit");
-				session.dispose();
+				session?.dispose();
+				session = undefined;
 			}),
 	};
 }

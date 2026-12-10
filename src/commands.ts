@@ -28,6 +28,8 @@ export const COMMAND_HELP = [
 	"/incognito [on|off]  开关不记模式",
 	"/stop  打断正在写的回答",
 	"/about [关键词]  打开记忆账本（网页）",
+	"/connect  接入 Claude Code / Codex / Cursor 等其他 AI（网页）",
+	"/copy  复制个人背景上下文，粘贴给网页版 AI（网页）",
 	"/export  导出记忆文档（网页）",
 	"/theme  切换深浅色模式（网页）",
 	"/status  看运行状况和花费",

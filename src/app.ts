@@ -1,21 +1,13 @@
 import { connectModel, prepareApp, startAssistant } from "./bootstrap.ts";
-import { findModelChoice } from "./models.ts";
 import { QUIT_NOTICE, type RunningChannel } from "./plugins/api.ts";
-import { runSetup } from "./setup.ts";
 
-/** 启动助理和指定的渠道，一直运行到用户退出。退出前先整理记忆。 */
+/** 启动助理和指定的渠道，一直运行到用户退出。网页渠道支持 0 key 直接进入记忆工作台。 */
 export async function runApp(channelIds: string[]): Promise<void> {
 	const base = await prepareApp();
-	let connected = await connectModel(base);
-	// PA_MODEL 指定的模型不在设置页的列表里，设置页帮不上忙，照旧报错退出。
-	const canSetup = !base.config.model || findModelChoice(base.config.model);
-	if (!connected.model && canSetup && channelIds.includes("web")) {
-		// 第一次用：先在网页上设置。设置页已经开着，聊天页起来后它会自己刷新，不用再开一个浏览器窗口。
-		await runSetup(base, connected.spec);
-		connected = await connectModel(base);
-		base.config = { ...base.config, web: { ...base.config.web, openBrowser: false } };
-	}
-	const { assistant, modelName, registry } = await startAssistant(base, connected);
+	const connected = await connectModel(base);
+	const { assistant, modelName, registry, setup } = await startAssistant(base, connected, {
+		allowNoModel: channelIds.includes("web"),
+	});
 	const running: RunningChannel[] = [];
 
 	let shuttingDown = false;
@@ -31,7 +23,7 @@ export async function runApp(channelIds: string[]): Promise<void> {
 		process.exit(0);
 	};
 
-	const host = { assistant, modelName, quit: (message?: string) => void quit(message) };
+	const host = { assistant, modelName, setup, quit: (message?: string) => void quit(message) };
 	for (const id of channelIds) running.push(await registry.channel(id).start(host));
 	// 渠道都启动了才开始后台任务：第二个助理启动时发现端口被占就会退出，不能让它也跑备份。
 	await registry.startServices(assistant);

@@ -21,7 +21,7 @@ import {
 	savePendingConflicts,
 	takePendingConflicts,
 } from "./memory/conflicts.ts";
-import { formatExport } from "./memory/export.ts";
+import { formatContextSnippet, formatExport } from "./memory/export.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
 import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
@@ -34,7 +34,7 @@ import {
 	takePendingSuggestions,
 } from "./memory/profile-suggestions.ts";
 import type { MemoryRepository } from "./memory/repository.ts";
-import type { Memory } from "./memory/store.ts";
+import { MEMORY_TYPES, type Memory, type MemoryType } from "./memory/store.ts";
 import { changedGroups, type TimelineEvent, type TimelineGroup, topicTimeline } from "./memory/timeline.ts";
 import { explainFailure } from "./model-errors.ts";
 import { scrubText } from "./security/audit.ts";
@@ -68,11 +68,15 @@ export interface AssistantOptions {
 	extractMemories: ExtractMemories;
 	/** 用户画像文件。有的话，整理记忆时提出的画像修改会先问用户，同意了才写进去。 */
 	profilePath?: string;
+	/** 是否已经配置好可用的大模型。为 false 时进入“记忆底座模式”，照常管理记忆和 MCP，暂不发对话请求。 */
+	hasModel?: () => boolean;
 	confirmTimeoutMs?: number;
 	now?: () => number;
 }
 
 export interface Assistant {
+	/** 是否已配置模型 key、可以进行内置对话。 */
+	isChatReady(): boolean;
 	/** 处理用户的一句话，回复发回 channel。渠道收到消息后调用它。 */
 	handleMessage(text: string, channel: Channel): Promise<void>;
 	/** 停止正在写的回答，正在问的问题也收起。没有在回答时返回 false。 */
@@ -94,12 +98,16 @@ export interface Assistant {
 	undoChange(sha: string): Promise<string>;
 	/** 在账本里作废一条记忆。页面上已经问过用户，这里不再问。 */
 	invalidateMemory(id: string): Promise<string>;
+	/** 用户在“关于我”里手动记一条新记忆：标为亲口说，立即可被其他 AI 读到。 */
+	addMemory(content: string, type: MemoryType): Promise<string>;
 	/** 用户在“关于我”里改了一条记忆：记下新的写法，旧的作废并写明被它取代。返回要告诉用户的话。 */
 	editMemory(id: string, content: string): Promise<string>;
 	/** 用户说一条推断的记忆对不对：对就算确认过，不对就作废。 */
 	reviewMemory(id: string, correct: boolean): Promise<string>;
 	/** 把记忆导出成一份人能读的 Markdown。 */
 	exportMemories(): Promise<string>;
+	/** 生成一段可直接复制粘贴给网页 AI（豆包、Kimi、ChatGPT 等）的个人背景摘要。 */
+	contextSnippet(): Promise<string>;
 	/** 排队执行一件事，不和对话同时进行。比如备份不能和正在写记忆的提炼同时跑。 */
 	exclusive<T>(task: () => Promise<T>): Promise<T>;
 	/** 结束当前对话并收尾。 */
@@ -109,6 +117,7 @@ export interface Assistant {
 /** 助理的核心：对话、记忆、命令和确认都在这里，和具体渠道无关。 */
 export async function createAssistant(options: AssistantOptions): Promise<Assistant> {
 	const { memories, memoriesDir, extractMemories } = options;
+	const hasModel = options.hasModel ?? (() => true);
 
 	// 最近说话的渠道：回复、确认和自动切分的通知都发到这里。
 	let activeChannel: Channel | undefined;
@@ -238,6 +247,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		dailyCutHour: options.dailyCutHour,
 		now: options.now,
 		onSessionEnd,
+		lazySession: options.hasModel !== undefined,
 	});
 
 	const switchIncognito = async (on: boolean, channel: Channel) => {
@@ -253,6 +263,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 
 	const handleCommand = async (text: string, channel: Channel) => {
 		if (text === "/new") {
+			if (!hasModel()) {
+				await channel.send("当前处于记忆底座模式，配置模型 key 后即可开启内置对话。");
+				return;
+			}
 			await channel.send((await conversation.cut("manual")) ? "已开始新对话。" : "现在就是新对话。");
 			return;
 		}
@@ -261,6 +275,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			return;
 		}
 		if (text === "/incognito" || text.startsWith("/incognito ")) {
+			if (!hasModel()) {
+				await channel.send("当前处于记忆底座模式，配置模型 key 后即可使用不记模式。");
+				return;
+			}
 			const arg = text.slice("/incognito".length).trim().toLowerCase();
 			let target: boolean | undefined;
 			if (!arg) target = !incognitoWanted;
@@ -276,6 +294,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			return;
 		}
 		if (text === "/back" || text.startsWith("/back ")) {
+			if (!hasModel()) {
+				await channel.send("当前处于记忆底座模式，没有可以撤回的回答。");
+				return;
+			}
 			const note = text.slice("/back".length).trim();
 			// 用户明确发了命令，不用再问。
 			const result = await retractLastAnswer(channel);
@@ -298,6 +320,12 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	const handleChat = async (text: string, channel: Channel) => {
+		if (!hasModel()) {
+			await channel.send(
+				"当前处于记忆底座模式，还没有配置模型 key。可以先用“接入 AI”把 Claude Code / Codex / Cursor 接进来，或在页面上配置模型 key 开启内置对话。",
+			);
+			return;
+		}
 		if (budget > 0) {
 			const { cost } = await readDailyUsage(options.logsDir, now());
 			if (cost >= budget) {
@@ -484,6 +512,7 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 	};
 
 	return {
+		isChatReady: () => hasModel(),
 		async handleMessage(rawText, channel) {
 			const text = rawText.trim();
 			if (!text) return;
@@ -546,6 +575,25 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			const memory = await voidMemory(id, "用户在记忆账本里作废");
 			return `已作废：${memory.content}`;
 		},
+		async addMemory(raw, type) {
+			const content = raw.replace(/\s+/g, " ").trim();
+			if (!content) throw new Error("内容是空的");
+			if (content.length > MAX_EDIT_LENGTH) throw new Error(`太长了，一条记忆写一句话就好（不超过 ${MAX_EDIT_LENGTH} 字）`);
+			if (!MEMORY_TYPES.includes(type)) throw new Error(`类型只能是 ${MEMORY_TYPES.join("、")}`);
+			if (scrubText(content) !== content) throw new Error("这段内容看起来包含密码或密钥，不能记");
+			const added = await conversation.exclusive(async () => {
+				const existing = (await memories.read()).find((memory) => memory.status === "active" && memory.content === content);
+				if (existing) throw new Error("这条已经记过了");
+				return memories.add({
+					content,
+					type,
+					source: `手动记下，${new Date(now()).toLocaleDateString("sv")}`,
+					origin: { kind: "said" },
+				});
+			});
+			undoNotices.push(`用户刚在记忆活页手动记下了：${added.content}。之后相关问题以此为准。`);
+			return `已记住：${added.content}`;
+		},
 		async editMemory(id, raw) {
 			const content = raw.replace(/\s+/g, " ").trim();
 			if (!content) throw new Error("内容是空的");
@@ -579,6 +627,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		async exportMemories() {
 			const [all, entries, about] = await Promise.all([memories.read(), readLedger(memoriesDir), readAboutProfile(options.profilePath)]);
 			return formatExport({ about, memories: all, entries, now: new Date(now()).toISOString() });
+		},
+		async contextSnippet() {
+			const [all, about] = await Promise.all([memories.read(), readAboutProfile(options.profilePath)]);
+			return formatContextSnippet({ about, memories: all });
 		},
 		exclusive: (task) => conversation.exclusive(task),
 		close: () => conversation.close(),

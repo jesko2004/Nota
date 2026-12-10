@@ -17,8 +17,10 @@ let forgotten: string[];
 let streams: AbortController[];
 let fakeIncognito = false;
 let fakeCanStop = true;
+let fakeChatReady = true;
 
 const assistant: Assistant = {
+	isChatReady: () => fakeChatReady,
 	handleMessage: (text, target) => onMessage(text, target),
 	async forgetMemory(id) {
 		forgotten.push(id);
@@ -30,6 +32,7 @@ const assistant: Assistant = {
 		return `已撤销：${sha.slice(0, 7)}`;
 	},
 	invalidateMemory: async (id) => `已作废：${id}`,
+	addMemory: async (content, type) => `已记住：${content}（${type}）`,
 	stop: async () => fakeCanStop,
 	async setIncognito(on, target) {
 		fakeIncognito = on;
@@ -39,6 +42,7 @@ const assistant: Assistant = {
 	editMemory: async (id, content) => `已改：${id} ${content}`,
 	reviewMemory: async (id, correct) => `${id} ${correct ? "对" : "不对"}`,
 	exportMemories: async () => "# 小明 的记忆",
+	contextSnippet: async () => "称呼：小明\n- [偏好] 不吃香菜",
 	exclusive: (task) => task(),
 	async close() {},
 };
@@ -101,6 +105,7 @@ beforeEach(async () => {
 	forgotten = [];
 	fakeIncognito = false;
 	fakeCanStop = true;
+	fakeChatReady = true;
 	streams = [];
 	channel = createWebChannel({ assistant, token: TOKEN, host: "127.0.0.1", port: 0 });
 	port = await channel.listen();
@@ -137,8 +142,10 @@ test("页面脚本和样式能取到，其他路径取不到", async () => {
 });
 
 test("页面脚本不把内容当 HTML 处理，防止回答里的脚本被执行", async () => {
-	const source = await readFile(join(import.meta.dirname, "page.js"), "utf8");
-	assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+	for (const file of ["page.js", "ledger.js", "connect.js"]) {
+		const source = await readFile(join(import.meta.dirname, file), "utf8");
+		assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+	}
 });
 
 test("没有口令或口令不对，接口都不能用", async () => {
@@ -580,4 +587,63 @@ test("/stop 指令不排队；没在回答时若挂着确认卡片会直接收�
 	// 什么都没有时发 /stop 会提示。
 	await post("/message", { text: "/stop" });
 	assert.equal((await waitFor("notice", 2)).text, "现在没有正在写的回答。");
+});
+
+test("网页手动记一条、复制个人上下文与零 key 在线配置模型接口", async () => {
+	// 1. /memory/add 校验类型并调用 addMemory
+	assert.equal((await post("/memory/add", { content: "不吃香菜", type: "bad" })).status, 400);
+	const added = await post("/memory/add", { content: "不吃香菜", type: "preference" });
+	assert.equal(added.status, 200);
+	assert.deepEqual(await added.json(), { ok: true, message: "已记住：不吃香菜（preference）" });
+
+	// 2. /context 返回纯文本个人背景摘要
+	const ctxRes = await fetch(`${base}/context`, { headers: auth });
+	assert.equal(ctxRes.status, 200);
+	assert.match(ctxRes.headers.get("content-type") ?? "", /^text\/plain/);
+	assert.match(await ctxRes.text(), /称呼：小明/);
+
+	// 3. 零 key 启动并在工作台内配置模型后，广播 chat-ready
+	fakeChatReady = false;
+	const zeroChannel = createWebChannel({
+		assistant,
+		token: TOKEN,
+		host: "127.0.0.1",
+		port: 0,
+		setup: {
+			options: async () => ({
+				choices: [{ spec: "deepseek/deepseek-chat", label: "DeepSeek", keyUrl: "https://example.com", tested: true }],
+				current: "deepseek/deepseek-chat",
+				name: "",
+			}),
+			submit: async ({ apiKey }) => {
+				if (apiKey !== "sk-good-key") return "key 不对";
+				fakeChatReady = true;
+				return undefined;
+			},
+		},
+	});
+	const zeroPort = await zeroChannel.listen();
+	const zeroBase = `http://127.0.0.1:${zeroPort}`;
+	try {
+		const opts = await (await fetch(`${zeroBase}/setup/options`, { headers: auth })).json();
+		assert.equal(opts.chatReady, false);
+		assert.equal(opts.choices.length, 1);
+
+		const bad = await fetch(`${zeroBase}/setup`, {
+			method: "POST",
+			headers: { ...auth, "Content-Type": "application/json" },
+			body: JSON.stringify({ model: "deepseek/deepseek-chat", apiKey: "bad", name: "" }),
+		});
+		assert.equal(bad.status, 400);
+
+		const ok = await fetch(`${zeroBase}/setup`, {
+			method: "POST",
+			headers: { ...auth, "Content-Type": "application/json" },
+			body: JSON.stringify({ model: "deepseek/deepseek-chat", apiKey: "sk-good-key", name: "Andy" }),
+		});
+		assert.equal(ok.status, 200);
+		assert.deepEqual(await ok.json(), { ok: true, chatReady: true });
+	} finally {
+		await zeroChannel.close();
+	}
 });
