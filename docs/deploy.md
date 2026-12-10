@@ -11,7 +11,7 @@
 ## 第一步：启动
 
 ```bash
-git clone https://github.com/jesko2004/assistant-app.git app
+git clone https://github.com/jesko2004/nota.git app
 sudo sh app/deploy.sh
 ```
 

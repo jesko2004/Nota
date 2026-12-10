@@ -30,7 +30,7 @@
 ![Nota 跨 AI 记忆工作台：极简纸面双栏，右侧实时同步的记忆活页与客户端来源标示](docs/images/workspace.png)
 
 <p align="center">
-  <a href="https://github.com/jesko2004/assistant-app/releases/tag/v0.1.0">▶ Watch 48s Product Demo Video (1080p English · Paper Edition)</a>
+  <a href="https://github.com/jesko2004/nota/releases/tag/v0.1.0">▶ Watch 48s Product Demo Video (1080p English · Paper Edition)</a>
 </p>
 
 ## 为什么做 Nota
@@ -70,13 +70,13 @@ Nota 把记忆抽出来，变成一份归你自己掌控、所有 AI 共用的�
 **Windows（PowerShell）**
 
 ```powershell
-irm https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/jesko2004/nota/main/scripts/install.ps1 | iex
 ```
 
 **macOS / Linux**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jesko2004/nota/main/scripts/install.sh | sh
 ```
 
 安装完成后浏览器会自动打开 Nota 工作台：
@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/script
 想在多台设备或手机上随时查看与管理记忆，可以部署到装有 Docker 的 Linux 服务器：
 
 ```bash
-git clone https://github.com/jesko2004/assistant-app.git app
+git clone https://github.com/jesko2004/nota.git app
 sudo sh app/deploy.sh
 ```
 

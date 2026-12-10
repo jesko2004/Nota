@@ -3,7 +3,7 @@
 ## 准备
 
 ```bash
-git clone https://github.com/jesko2004/assistant-app.git app
+git clone https://github.com/jesko2004/nota.git app
 cd app
 npm install
 ```

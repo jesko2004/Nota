@@ -1,11 +1,11 @@
 #!/bin/sh
 # 一条命令装好并启动助理（Mac、Linux）。在终端里运行：
-#   curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/jesko2004/nota/main/scripts/install.sh | sh
 # 程序装在 ~/assistant/app，数据在旁边的 data；已经装过就更新到最新版。以后在 app 里运行 npm start 启动。
 # 可以用环境变量改：PA_HOME 安装位置，PA_REPO 代码仓库地址。
 set -e
 
-REPO="${PA_REPO:-https://github.com/jesko2004/assistant-app.git}"
+REPO="${PA_REPO:-https://github.com/jesko2004/nota.git}"
 # 数据默认放在程序文件夹旁边的 data，所以程序装进 assistant/app。
 DIR="${PA_HOME:-$HOME/assistant}/app"
 MIN_NODE="22.19.0"

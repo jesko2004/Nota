@@ -1,10 +1,10 @@
 ﻿# 一条命令装好并启动助理（Windows）。在 PowerShell 里运行：
-#   irm https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/jesko2004/nota/main/scripts/install.ps1 | iex
 # 程序装在 用户文件夹\assistant\app，数据在旁边的 data；已经装过就更新到最新版。以后双击 app 里的 start-assistant.bat 启动。
 # 可以用环境变量改：PA_HOME 安装位置，PA_REPO 代码仓库地址。
 & {
 	$ErrorActionPreference = "Stop"
-	$repo = if ($env:PA_REPO) { $env:PA_REPO } else { "https://github.com/jesko2004/assistant-app.git" }
+	$repo = if ($env:PA_REPO) { $env:PA_REPO } else { "https://github.com/jesko2004/nota.git" }
 	# 数据默认放在程序文件夹旁边的 data，所以程序装进 assistant\app。
 	$root = if ($env:PA_HOME) { $env:PA_HOME } else { Join-Path $HOME "assistant" }
 	$dir = Join-Path $root "app"
