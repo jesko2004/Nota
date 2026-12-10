@@ -29,6 +29,10 @@
 
 ![Nota 跨 AI 记忆工作台：极简纸面双栏，右侧实时同步的记忆活页与客户端来源标示](docs/images/workspace.png)
 
+<p align="center">
+  <a href="https://github.com/jesko2004/assistant-app/releases/tag/v0.1.0">▶ Watch 48s Product Demo Video (1080p English · Paper Edition)</a>
+</p>
+
 ## 为什么做 Nota
 
 同时用 Claude Code、Codex、Cursor、豆包、Kimi 的时候，每个工具的记忆互相隔离：刚在一个软件里交代完编码习惯和项目约束，切到另一个又像第一次见面。就算某个产品自带记忆功能，也大多是黑盒，看不到记了什么、记错了也没法精准回滚。
@@ -38,6 +42,7 @@ Nota 把记忆抽出来，变成一份归你自己掌控、所有 AI 共用的�
 | 核心能力 | 解决什么问题 |
 |---|---|
 | **跨 AI 共享记忆 + 一键接入** | 通过标准 MCP 让 Claude Code、Codex、Cursor、Claude Desktop、Antigravity 共用同一份记忆；写前自动备份 `.nota-bak`。网页版 AI 支持一键复制个人上下文 |
+| **只读导入旧 Agent 记忆** | 自动只读扫描本机 Claude Code / Codex / Cursor / Antigravity 已有记忆或粘贴导出文本；自动过滤密钥与单项目工程规则防污染，勾选导入一次原子提交、原文件一字不改、随时一键撤销 |
 | **本机总控台，一处删改全同步** | 右侧记忆活页标清每条来自哪个客户端（`Claude Code` / `Codex` / `Cursor` / `手动记下`），随时查找、补记、改写或作废，所有已接入的 Agent 实时同步 |
 | **特色 `/` 斜杠指令系统** | 输入 `/` 呼出指令菜单，支持中文关键词筛选、`Tab` 补全和 `Esc` 分层关闭，全程手不离键盘 |
 | **本地明文 + Git 可撤回** | 底层就是硬盘里的 Markdown + Git 仓库；区分亲口说（附原话）、AI 推断（先放待核实）和网页资料，任何一次改动都能一键撤销 |
@@ -77,9 +82,10 @@ curl -fsSL https://raw.githubusercontent.com/jesko2004/assistant-app/main/script
 安装完成后浏览器会自动打开 Nota 工作台：
 
 1. **接入本机 AI**：点右上角 **接入 AI**，按需一键接入 Claude Code、Codex、Cursor、Claude Desktop 或 Antigravity（也可以在终端运行 `npm run connect -- --all`）。
-2. **手动补记与同步**：在右侧记忆活页点 **记一条**，写下偏好或项目背景，所有已接入的 AI 立刻生效。
-3. **网页版 AI 兜底**：点 **复制上下文**（或发 `/copy`），直接粘贴给豆包、Kimi 或 ChatGPT。
-4. **开启内置对话（可选）**：点页面上的 **配置模型 key**，填入 [DeepSeek](https://platform.deepseek.com/api_keys) 等模型 key，左侧立刻变成完整聊天系统。
+2. **只读导入旧记忆**：切到 **导入旧记忆** 标签页（或发 `/import`、运行 `npm run import`），勾选导入各 Agent 原有的习惯与偏好，不用从零培养；原文件只读不改。
+3. **手动补记与同步**：在右侧记忆活页点 **记一条**，写下偏好或项目背景，所有已接入的 AI 立刻生效。
+4. **网页版 AI 兜底**：点 **复制上下文**（或发 `/copy`），直接粘贴给豆包、Kimi 或 ChatGPT。
+5. **开启内置对话（可选）**：点页面上的 **配置模型 key**，填入 [DeepSeek](https://platform.deepseek.com/api_keys) 等模型 key，左侧立刻变成完整聊天系统。
 
 日常启动方式：
 

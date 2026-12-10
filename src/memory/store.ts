@@ -44,6 +44,10 @@ export type MemoryChange = { kind: "added" | "invalidated" | "confirmed"; file: 
 
 export type MemoryChangeHandler = (change: MemoryChange) => Promise<void>;
 
+export type MemoryBatchChange = { files: string[]; memories: Memory[] };
+
+export type MemoryBatchChangeHandler = (change: MemoryBatchChange) => Promise<void>;
+
 const DEFAULT_IMPORTANCE = 3;
 
 /** 读出所有记忆，包括已作废的。写坏的小节只告警并跳过，不影响其他记忆。 */
@@ -63,39 +67,59 @@ export async function readMemories(dir: string): Promise<Memory[]> {
 /** 新增一条记忆并自动编号，追加到对应类型的文件末尾。onChange 在排队期间执行，下一个写入会等它结束。 */
 export function addMemory(dir: string, input: NewMemory, onChange?: MemoryChangeHandler): Promise<Memory> {
 	return enqueue(dir, async () => {
-		const content = singleLine(input.content);
-		const source = singleLine(input.source);
-		const importance = input.importance ?? DEFAULT_IMPORTANCE;
-		if (!content) throw new Error("记忆内容不能为空");
-		if (!isMemoryType(input.type)) throw new Error(`记忆类型只能是 ${MEMORY_TYPES.join("、")}`);
-		if (!isValidImportance(importance)) throw new Error("importance 必须是 1 到 5 的整数");
-
-		await mkdir(dir, { recursive: true });
-		const id = await nextId(dir);
-		const file = `${input.type}.md`;
-		const path = join(dir, file);
-		const raw = await readFile(path, "utf8").catch(ignoreMissing);
-		const eol = detectEol(raw);
-		const origin = input.origin;
-		const quote = origin?.quote ? singleLine(origin.quote) : undefined;
-		const originUrl = origin?.url ? singleLine(origin.url) : undefined;
-		const block = [
-			`## ${id} ${content}`,
-			`- type: ${input.type}`,
-			"- status: active",
-			`- source: ${source}`,
-			`- importance: ${importance}`,
-			...(origin ? [`- origin: ${origin.kind}`] : []),
-			...(quote ? [`- quote: ${quote}`] : []),
-			...(originUrl ? [`- origin_url: ${originUrl}`] : []),
-			"",
-		].join(eol);
-		const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
-		await writeAtomic(path, raw + separator + block);
-		const memory: Memory = { id, content, type: input.type, status: "active", source, importance, origin: origin?.kind, quote, originUrl };
+		const { file, memory } = await writeNewMemory(dir, input);
 		await onChange?.({ kind: "added", file, memory });
 		return memory;
 	});
+}
+
+/** 批量新增多条记忆并在同一把锁内回调一次（适合批量导入，一次 Git 提交、一键撤销）。 */
+export function addMemoriesBatch(dir: string, inputs: NewMemory[], onChange?: MemoryBatchChangeHandler): Promise<Memory[]> {
+	return enqueue(dir, async () => {
+		const added: Memory[] = [];
+		const files = new Set<string>();
+		for (const input of inputs) {
+			const { file, memory } = await writeNewMemory(dir, input);
+			files.add(file);
+			added.push(memory);
+		}
+		if (added.length > 0) await onChange?.({ files: [...files], memories: added });
+		return added;
+	});
+}
+
+async function writeNewMemory(dir: string, input: NewMemory): Promise<{ file: string; memory: Memory }> {
+	const content = singleLine(input.content);
+	const source = singleLine(input.source);
+	const importance = input.importance ?? DEFAULT_IMPORTANCE;
+	if (!content) throw new Error("记忆内容不能为空");
+	if (!isMemoryType(input.type)) throw new Error(`记忆类型只能是 ${MEMORY_TYPES.join("、")}`);
+	if (!isValidImportance(importance)) throw new Error("importance 必须是 1 到 5 的整数");
+
+	await mkdir(dir, { recursive: true });
+	const id = await nextId(dir);
+	const file = `${input.type}.md`;
+	const path = join(dir, file);
+	const raw = await readFile(path, "utf8").catch(ignoreMissing);
+	const eol = detectEol(raw);
+	const origin = input.origin;
+	const quote = origin?.quote ? singleLine(origin.quote) : undefined;
+	const originUrl = origin?.url ? singleLine(origin.url) : undefined;
+	const block = [
+		`## ${id} ${content}`,
+		`- type: ${input.type}`,
+		"- status: active",
+		`- source: ${source}`,
+		`- importance: ${importance}`,
+		...(origin ? [`- origin: ${origin.kind}`] : []),
+		...(quote ? [`- quote: ${quote}`] : []),
+		...(originUrl ? [`- origin_url: ${originUrl}`] : []),
+		"",
+	].join(eol);
+	const separator = raw === "" ? "" : raw.endsWith("\n") ? eol : eol + eol;
+	await writeAtomic(path, raw + separator + block);
+	const memory: Memory = { id, content, type: input.type, status: "active", source, importance, origin: origin?.kind, quote, originUrl };
+	return { file, memory };
 }
 
 /** 作废一条记忆：只改状态并记下原因，不删除，也不动文件里的其他内容。 */
@@ -147,32 +171,43 @@ export function undoMemorySection(
 	dir: string,
 	item: { action: "added" | "invalidated" | "confirmed"; id: string; content: string },
 ): Promise<string> {
-	return enqueue(dir, async () => {
-		for (const file of await listMemoryFiles(dir)) {
-			const path = join(dir, file);
-			const raw = await readFile(path, "utf8");
-			const lines = splitLines(raw);
-			// 编号会被重用，要连内容一起对上，才是当时那一条。
-			const section = findSections(lines).find((candidate) => candidate.id === item.id && candidate.content === item.content);
-			if (!section) continue;
-			let replacement: string[] = [];
-			if (item.action === "invalidated") {
-				replacement = lines.slice(section.start, section.end).flatMap((line) => {
-					const field = line.match(FIELD);
-					if (!field) return [line];
-					if (field[1] === "status") return ["- status: active"];
-					return ["invalidated_at", "reason", "replaced_by"].includes(field[1]) ? [] : [line];
-				});
-			}
-			if (item.action === "confirmed") {
-				replacement = lines.slice(section.start, section.end).filter((line) => line.match(FIELD)?.[1] !== "confirmed_at");
-			}
-			lines.splice(section.start, section.end - section.start, ...replacement);
-			await writeAtomic(path, lines.join(detectEol(raw)));
-			return file;
+	return enqueue(dir, () => undoMemorySectionUnlocked(dir, item));
+}
+
+/** 已持有 withMemoryLock 时调用的内部版本，避免跨进程/进程内锁重入死锁。 */
+export async function undoMemorySectionUnlocked(
+	dir: string,
+	item: { action: "added" | "invalidated" | "confirmed"; id: string; content: string },
+): Promise<string> {
+	for (const file of await listMemoryFiles(dir)) {
+		const path = join(dir, file);
+		const raw = await readFile(path, "utf8");
+		const lines = splitLines(raw);
+		// 编号会被重用，要连内容一起对上，才是当时那一条。
+		const section = findSections(lines).find((candidate) => candidate.id === item.id && candidate.content === item.content);
+		if (!section) continue;
+		let replacement: string[] = [];
+		if (item.action === "invalidated") {
+			replacement = lines.slice(section.start, section.end).flatMap((line) => {
+				const field = line.match(FIELD);
+				if (!field) return [line];
+				if (field[1] === "status") return ["- status: active"];
+				return ["invalidated_at", "reason", "replaced_by"].includes(field[1]) ? [] : [line];
+			});
 		}
-		throw new Error(`找不到 ${item.id}「${item.content}」`);
-	});
+		if (item.action === "confirmed") {
+			replacement = lines.slice(section.start, section.end).filter((line) => line.match(FIELD)?.[1] !== "confirmed_at");
+		}
+		lines.splice(section.start, section.end - section.start, ...replacement);
+		await writeAtomic(path, lines.join(detectEol(raw)));
+		return file;
+	}
+	throw new Error(`找不到 ${item.id}「${item.content}」`);
+}
+
+/** 对记忆目录加跨进程文件锁（含进程内串行队列），供撤销、备份等 Git 操作与 MCP 写操作互斥。注意不可嵌套重入。 */
+export function withMemoryLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+	return enqueue(dir, task);
 }
 
 // 编号是“先读最大值再写入”，两个写入同时进行会拿到同一个编号，所以排队执行。
@@ -328,9 +363,12 @@ function isValidImportance(value: number): boolean {
 	return Number.isInteger(value) && value >= 1 && value <= 5;
 }
 
-// 换行会破坏文件结构，还可能借内容伪造出一条新记忆或改掉状态。
+// 换行和控制字符会破坏文件结构或 Git 日志分隔符，还可能借内容伪造出一条新记忆。
 function singleLine(text: string): string {
-	return text.replace(/\s+/g, " ").trim();
+	return text
+		.replace(/\p{Cc}+/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim();
 }
 
 function splitLines(raw: string): string[] {

@@ -1,4 +1,4 @@
-import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -277,9 +277,14 @@ export async function connectClient(clientId: ClientId, env: ConnectEnv = defaul
 	let backupPath: string | undefined;
 	if (raw !== undefined) {
 		backupPath = `${configPath}.nota-bak`;
-		await copyFile(configPath, backupPath);
+		// 首次改写时留存原始备份，重复点“重新写入”不再覆盖最初的备份文件
+		if (!(await exists(backupPath))) {
+			await copyFile(configPath, backupPath);
+		}
 	}
-	await writeFile(configPath, nextContent, "utf8");
+	const tempPath = `${configPath}.nota-tmp`;
+	await writeFile(tempPath, nextContent, "utf8");
+	await rename(tempPath, configPath);
 	return {
 		id: item.id,
 		name: item.name,
@@ -318,15 +323,17 @@ export function upsertTomlMcpServer(raw: string | undefined, spec: McpServerSpec
 	const lines = raw.split(/\r?\n/);
 	const kept: string[] = [];
 	let skipping = false;
+	let inMcpServersTable = false;
 	for (const line of lines) {
-		const header = line.match(/^\s*\[([^\]]+)\]\s*$/);
+		// 兼容 [table]、[[array_of_tables]] 以及尾部 # 注释，避免误删后续配置段
+		const header = line.match(/^\s*\[{1,2}\s*([^\]]+?)\s*\]{1,2}\s*(?:#.*)?$/);
 		if (header) {
-			const table = header[1].trim();
-			skipping =
-				table === "mcp_servers.nota" ||
-				table === 'mcp_servers."nota"' ||
-				table === "mcp_servers.nota.env" ||
-				table === 'mcp_servers."nota".env';
+			const segments = header[1].split(".").map((part) => part.trim().replace(/^["']|["']$/g, ""));
+			const isNotaSection = segments.length >= 2 && segments[0] === "mcp_servers" && segments[1] === "nota";
+			skipping = isNotaSection;
+			inMcpServersTable = segments.length === 1 && segments[0] === "mcp_servers";
+		} else if (inMcpServersTable && /^\s*(?:nota|"nota"|'nota')\s*=/.test(line)) {
+			throw new Error("现有 Codex 配置的 [mcp_servers] 下已有行内 nota = ... 写法，为避免产生重复键已取消写入，请手动编辑。");
 		}
 		if (!skipping) kept.push(line);
 	}

@@ -21,7 +21,7 @@ function Read-Setting([string]$name, [string]$fallback) {
 	$envFile = Join-Path $appDir ".env"
 	if (Test-Path $envFile) {
 		foreach ($line in Get-Content $envFile -Encoding UTF8) {
-			if ($line -match "^\s*$name\s*=\s*(\S+)\s*$") { return $Matches[1] }
+			if ($line -match "^\s*$name\s*=\s*(.+?)\s*$") { $v = ($Matches[1] -replace "\s+#.*$", "").Trim().Trim('"').Trim("'"); if ($v) { return $v } }
 		}
 	}
 	return $fallback
@@ -34,7 +34,7 @@ function Get-PageUrl {
 	$tokenFile = Join-Path $appDir ".web-token"
 	if (-not $token -and (Test-Path $tokenFile)) { $token = (Get-Content $tokenFile -Raw).Trim() }
 	$url = "http://127.0.0.1:$port/"
-	if ($token) { $url += "#token=$token" }
+	if ($token) { $url += "#token=$([Uri]::EscapeDataString($token))" }
 	return $url
 }
 
@@ -118,7 +118,7 @@ $timer.add_Tick({
 	if (-not $process.HasExited) {
 		# 整理记忆卡住了，等太久就直接关掉。对话原文还在，下次不会丢。
 		if ($script:quitAt -and ((Get-Date) - $script:quitAt).TotalSeconds -gt $quitTimeoutSeconds) {
-			try { $process.Kill() } catch {}
+			try { & taskkill.exe /T /F /PID $process.Id 2>$null | Out-Null } catch { try { $process.Kill() } catch {} }
 		}
 		return
 	}

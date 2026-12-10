@@ -1,4 +1,12 @@
-import { CLIENT_IDS, type ClientId, connectClient, detectClients } from "./memory/connect.ts";
+import { join, resolve } from "node:path";
+
+const appDir = resolve(import.meta.dirname, "..");
+try {
+	process.loadEnvFile(join(appDir, ".env"));
+} catch {}
+
+const { CLIENT_IDS, connectClient, detectClients } = await import("./memory/connect.ts");
+type ClientId = (typeof CLIENT_IDS)[number];
 
 // 命令行一键接入入口：npm run connect [-- claude-code|codex|cursor|claude-desktop|antigravity|--all]
 const args = process.argv.slice(2);

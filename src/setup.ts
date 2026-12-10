@@ -9,7 +9,7 @@ import { findModelChoice, MODEL_CHOICES, providerOf } from "./models.ts";
 import { createOneShotCompletion } from "./one-shot.ts";
 import { DATA_DIR, PROFILE_PATH } from "./paths.ts";
 import { readOwnerName } from "./profile.ts";
-import { checkApiKey, writeSettings } from "./settings.ts";
+import { checkApiKey, readSettings, writeSettings } from "./settings.ts";
 import { shortReason } from "./status.ts";
 
 const TRY_TIMEOUT_MS = 30_000;
@@ -55,6 +55,7 @@ export async function trySetup({ modelRuntime }: AppBase, input: SetupInput): Pr
 	const problem = checkApiKey(input.apiKey);
 	if (problem) return problem;
 	const provider = providerOf(input.model);
+	const previous = await readSettings(DATA_DIR);
 	await modelRuntime.setRuntimeApiKey(provider, input.apiKey);
 	const model = await pickModel(modelRuntime, input.model);
 	if (!model) return `找不到模型 ${input.model}`;
@@ -68,7 +69,11 @@ export async function trySetup({ modelRuntime }: AppBase, input: SetupInput): Pr
 		});
 		await ask("你好");
 	} catch (error) {
-		await modelRuntime.removeRuntimeApiKey(provider).catch(() => undefined);
+		if (previous && providerOf(previous.model) === provider) {
+			await modelRuntime.setRuntimeApiKey(provider, previous.apiKey).catch(() => undefined);
+		} else {
+			await modelRuntime.removeRuntimeApiKey(provider).catch(() => undefined);
+		}
 		// 有的服务报错时会带上一部分 key，不能显示出来。
 		const reason = shortReason((error instanceof Error ? error.message : String(error)).replaceAll(input.apiKey, "***"));
 		console.log(`[设置] ${input.model} 试不通：${reason}`);

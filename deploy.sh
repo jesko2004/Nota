@@ -35,5 +35,5 @@ if [ -n "${first_run:-}" ]; then
 	echo "访问口令（只在这里显示一次，忘了可以在 .env 的 PA_WEB_TOKEN 里查）："
 	echo "  $token"
 	echo "助理只开放给服务器本机。从电脑访问：ssh -L 8765:127.0.0.1:8765 用户名@服务器地址，"
-	echo "再打开 http://127.0.0.1:8765/ 输入口令，第一次会让你选模型、填 key。手机访问见 docs/deploy.md。"
+	echo "再打开 http://127.0.0.1:8765/ 输入口令即可进入 Nota 工作台（不用 key 也能管理记忆，需要内置对话时再按需配 key）。手机访问见 docs/deploy.md。"
 fi

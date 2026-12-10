@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Assistant } from "../../assistant.ts";
@@ -33,6 +34,7 @@ const assistant: Assistant = {
 	},
 	invalidateMemory: async (id) => `已作废：${id}`,
 	addMemory: async (content, type) => `已记住：${content}（${type}）`,
+	importMemories: async (items) => ({ added: items.length, skipped: 0, message: `已导入 ${items.length} 条记忆。` }),
 	stop: async () => fakeCanStop,
 	async setIncognito(on, target) {
 		fakeIncognito = on;
@@ -645,5 +647,79 @@ test("网页手动记一条、复制个人上下文与零 key 在线配置模型
 		assert.deepEqual(await ok.json(), { ok: true, chatReady: true });
 	} finally {
 		await zeroChannel.close();
+	}
+});
+
+test("旧记忆只读扫描、粘贴解析与勾选导入接口（含入参校验）", async () => {
+	const fakeHome = await mkdtemp(join(tmpdir(), "pa-web-import-"));
+	try {
+		await mkdir(join(fakeHome, ".claude"), { recursive: true });
+		const claudeFile = join(fakeHome, ".claude", "CLAUDE.md");
+		const original = "- 回答技术问题时先给结论\n- 运行 npm run build 打包\n";
+		await writeFile(claudeFile, original, "utf8");
+
+		const importChannel = createWebChannel({
+			assistant,
+			token: TOKEN,
+			host: "127.0.0.1",
+			port: 0,
+			importEnv: { homeDir: fakeHome },
+		});
+		const importPort = await importChannel.listen();
+		const importBase = `http://127.0.0.1:${importPort}`;
+		try {
+			// 未带口令一律拒绝
+			assert.equal((await fetch(`${importBase}/import/scan`)).status, 401);
+
+			// 1. GET /import/scan 只读扫描
+			const scanRes = await fetch(`${importBase}/import/scan`, { headers: auth });
+			assert.equal(scanRes.status, 200);
+			const scanData = await scanRes.json();
+			assert.equal(scanData.sources.length, 1);
+			assert.equal(scanData.candidates.length, 2);
+			assert.equal(scanData.candidates[0].recommended, true);
+			assert.equal(scanData.candidates[1].recommended, false);
+			assert.equal(await readFile(claudeFile, "utf8"), original);
+
+			// 2. POST /import/parse 粘贴解析与校验
+			const badParse = await fetch(`${importBase}/import/parse`, {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ text: "   " }),
+			});
+			assert.equal(badParse.status, 400);
+
+			const parseRes = await fetch(`${importBase}/import/parse`, {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ text: "- 回复用中文，简洁直接", sourceLabel: "ChatGPT" }),
+			});
+			assert.equal(parseRes.status, 200);
+			const parseData = await parseRes.json();
+			assert.equal(parseData.candidates.length, 1);
+			assert.equal(parseData.candidates[0].sourceLabel, "ChatGPT");
+
+			// 3. POST /import/apply 校验与写入
+			const badApply = await fetch(`${importBase}/import/apply`, {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({ items: [{ content: "测试", type: "invalid", sourceLabel: "Claude Code" }] }),
+			});
+			assert.equal(badApply.status, 400);
+
+			const okApply = await fetch(`${importBase}/import/apply`, {
+				method: "POST",
+				headers: { ...auth, "Content-Type": "application/json" },
+				body: JSON.stringify({
+					items: [{ content: "回答技术问题时先给结论", type: "preference", sourceLabel: "Claude Code" }],
+				}),
+			});
+			assert.equal(okApply.status, 200);
+			assert.deepEqual(await okApply.json(), { ok: true, added: 1, skipped: 0, message: "已导入 1 条记忆。" });
+		} finally {
+			await importChannel.close();
+		}
+	} finally {
+		await rm(fakeHome, { recursive: true, force: true, maxRetries: 3 });
 	}
 });

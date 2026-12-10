@@ -30,11 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t assistant .
-      # 用假的 key 启动，只看程序能不能起来，不会调用模型。
+      # 零 key 启动，验证记忆工作台无需 API key 即可正常起服与健康检查。
       - name: 启动并检查 /health
         run: |
           docker run -d --name assistant -p 127.0.0.1:8765:8765 \
-            -e DEEPSEEK_API_KEY=not-a-real-key -e PA_WEB_TOKEN=not-a-real-token assistant
+            -e PA_WEB_TOKEN=not-a-real-token assistant
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8765/health; then exit 0; fi
             sleep 2

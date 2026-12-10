@@ -1,3 +1,5 @@
+import { join, resolve } from "node:path";
+
 export interface AppConfig {
 	/** 正在运行的代码版本，部署时写进镜像。 */
 	version: string;
@@ -103,11 +105,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 	return config;
 }
 
-/** 各个启动入口用：先读 .env，配置不对就说清楚哪里不对，然后退出。 */
+/** 各个启动入口用：先读 app 目录下的 .env，配置不对就说清楚哪里不对，然后退出。 */
 export function loadConfigOrExit(): AppConfig {
 	// 在服务器上配置可能直接来自环境变量，所以 .env 可以没有。
+	const appDir = resolve(import.meta.dirname, "..");
 	try {
-		process.loadEnvFile(".env");
+		process.loadEnvFile(join(appDir, ".env"));
 	} catch {}
 	try {
 		return loadConfig();

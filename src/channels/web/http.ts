@@ -24,7 +24,7 @@ export const APP_ASSETS: Record<string, { file: string; type: string }> = {
 	"/icons/icon-maskable-512.png": { file: "icons/icon-maskable-512.png", type: "image/png" },
 };
 
-const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 512 * 1024;
 
 export function respond(res: ServerResponse, status: number, body: object) {
 	res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -34,7 +34,8 @@ export function respond(res: ServerResponse, status: number, body: object) {
 // 恶意网站可以让域名解析到 127.0.0.1 来绕过浏览器的同源限制，所以要检查 Host。
 export function isAllowedHost(host: string | undefined, port: number, allowed: string[] = []): boolean {
 	if (!host) return false;
-	return [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, ...allowed].includes(host.toLowerCase());
+	const normalizedAllowed = allowed.map((entry) => entry.toLowerCase());
+	return [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, ...normalizedAllowed].includes(host.toLowerCase());
 }
 
 // 浏览器发起的跨站请求一定带这些头，挡住别的网站偷偷调用接口。
@@ -44,7 +45,7 @@ export function isSameOrigin(req: IncomingMessage): boolean {
 	const origin = req.headers.origin;
 	if (!origin) return true;
 	try {
-		return new URL(origin).host === req.headers.host;
+		return new URL(origin).host.toLowerCase() === (req.headers.host ?? "").toLowerCase();
 	} catch {
 		return false;
 	}

@@ -19,6 +19,12 @@ npm run connect -- cursor
 
 # 一键接入所有已检测到的本机客户端
 npm run connect -- --all
+
+# 只读预览本机 Claude Code / Codex / Cursor / Antigravity 旧记忆（不修改原文件）
+npm run import
+
+# 仅导入推荐的个人习惯与偏好（单次原子 Git 提交，可一键撤销）
+npm run import -- --apply
 ```
 
 不支持 MCP 的网页版 AI（豆包、Kimi、ChatGPT 等），可以在网页工作台点 **复制上下文**（或发 `/copy`），生成 10-20 行个人背景摘要直接粘贴。

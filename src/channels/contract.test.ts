@@ -93,6 +93,7 @@ const idleAssistant: Assistant = {
 	undoChange: async () => "",
 	invalidateMemory: async () => "",
 	addMemory: async () => "",
+	importMemories: async () => ({ added: 0, skipped: 0, message: "" }),
 	stop: async () => false,
 	async setIncognito() {},
 	isIncognito: () => false,

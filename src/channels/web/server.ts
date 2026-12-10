@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Assistant } from "../../assistant.ts";
 import { answerFromText, type Channel, type ConfirmRequest, type ReplyFooter } from "../../channel.ts";
 import { CLIENT_IDS, type ClientId, type ConnectEnv, connectClient, detectClients } from "../../memory/connect.ts";
+import { type ImportEnv, type ImportItemInput, parsePastedMemories, scanAgentMemories } from "../../memory/import.ts";
 import { MEMORY_TYPES, type MemoryType } from "../../memory/store.ts";
 import type { WebSetupBridge } from "../../plugins/api.ts";
 import { APP_ASSETS, hasValidToken, isAllowedHost, isSameOrigin, readJsonBody, respond, SECURITY_HEADERS } from "./http.ts";
@@ -21,6 +22,8 @@ export interface WebChannelOptions {
 	setup?: WebSetupBridge;
 	/** 测试或自定义环境时可注入客户端配置路径。 */
 	connectEnv?: ConnectEnv;
+	/** 测试或自定义环境时可注入旧记忆扫描根目录。 */
+	importEnv?: ImportEnv;
 }
 
 export interface WebChannel extends Channel {
@@ -213,6 +216,10 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		if (req.method === "GET" && path === "/connect/clients") {
 			return respond(res, 200, { clients: await detectClients(options.connectEnv) });
 		}
+		if (req.method === "GET" && path === "/import/scan") {
+			const { memories } = await options.assistant.ledger();
+			return respond(res, 200, await scanAgentMemories(memories, options.importEnv));
+		}
 		if (req.method === "GET" && path === "/setup/options") {
 			if (!options.setup) return respond(res, 404, { error: "当前不支持在线配置模型" });
 			const info = await options.setup.options();
@@ -283,6 +290,38 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 					return respond(res, 400, { error: error instanceof Error ? error.message : String(error) });
 				}
 			}
+			if (path === "/import/parse") {
+				if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 128_000) {
+					return respond(res, 400, { error: "请粘贴要解析的 Markdown 或 JSON 记忆内容" });
+				}
+				const sourceLabel = typeof body.sourceLabel === "string" ? body.sourceLabel : "手动导入";
+				const { memories } = await options.assistant.ledger();
+				return respond(res, 200, { candidates: parsePastedMemories(body.text, sourceLabel, memories) });
+			}
+			if (path === "/import/apply") {
+				if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
+					return respond(res, 400, { error: "请勾选 1 到 50 条要导入的记忆" });
+				}
+				const items: ImportItemInput[] = [];
+				for (const raw of body.items) {
+					if (!raw || typeof raw !== "object" || Array.isArray(raw)) return respond(res, 400, { error: "导入条目格式不对" });
+					const entry = raw as Record<string, unknown>;
+					if (typeof entry.content !== "string" || entry.content.length > 500) return respond(res, 400, { error: "记忆内容不对" });
+					if (typeof entry.type !== "string" || !MEMORY_TYPES.includes(entry.type as MemoryType)) {
+						return respond(res, 400, { error: "记忆类型不对" });
+					}
+					const sourceLabel = typeof entry.sourceLabel === "string" ? entry.sourceLabel : "外部 AI";
+					items.push({ content: entry.content, type: entry.type as MemoryType, sourceLabel });
+				}
+				dismissConfirms();
+				try {
+					const result = await options.assistant.importMemories(items);
+					if (result.added > 0) await channel.send(`（导入记忆）${result.message}`);
+					return respond(res, 200, { ok: true, ...result });
+				} catch (error) {
+					return respond(res, 400, { error: error instanceof Error ? error.message : String(error) });
+				}
+			}
 			if (path === "/setup") return handleSetup(res, body);
 		}
 		respond(res, 404, { error: "没有这个接口" });
@@ -343,6 +382,7 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 
 	const handleIncognito = (res: ServerResponse, body: Record<string, unknown>) => {
 		if (typeof body.on !== "boolean") return respond(res, 400, { error: "内容不对" });
+		if (!options.assistant.isChatReady()) return respond(res, 400, { error: "当前处于记忆底座模式，配置模型 key 后即可使用不记模式" });
 		dismissConfirms();
 		respond(res, 202, { ok: true });
 		enqueueIncognito(body.on);
@@ -373,6 +413,10 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		dismissConfirms();
 		// /incognito 需要网页渠道同步清掉页面上的不记对话并广播状态。
 		if (text === "/incognito" || text.startsWith("/incognito ")) {
+			if (!options.assistant.isChatReady()) {
+				void enqueue(() => channel.send("当前处于记忆底座模式，配置模型 key 后即可使用不记模式。"));
+				return;
+			}
 			const arg = text.slice("/incognito".length).trim().toLowerCase();
 			if (!arg) return enqueueIncognito("toggle", true);
 			if (arg === "on" || arg === "开") return enqueueIncognito(true, true);

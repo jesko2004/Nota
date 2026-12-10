@@ -100,10 +100,24 @@ test("损坏的 JSON 配置文件拒绝覆盖，避免破坏用户原配置", as
 	await assert.rejects(connectClient("cherry-studio", env), /手动复制/);
 });
 
-test("upsertTomlMcpServer 保留后续其他 TOML 区块", () => {
-	const raw = '[mcp_servers.nota]\ncommand = "old"\n\n[profiles.work]\napproval = "never"\n';
+test("upsertTomlMcpServer 保留后续带注释区块与数组表，并拒绝行内冲突写法", () => {
+	const raw = [
+		"[mcp_servers.nota] # old",
+		'command = "old"',
+		"",
+		"[mcp_servers.github] # user comment",
+		'command = "gh"',
+		"",
+		"[[projects]]",
+		'path = "D:/work"',
+		"",
+	].join("\n");
 	const updated = upsertTomlMcpServer(raw, { command: "node", args: ["src/mcp.ts"] });
-	assert.match(updated, /\[profiles\.work\]\napproval = "never"/);
+	assert.match(updated, /\[mcp_servers\.github\] # user comment\ncommand = "gh"/);
+	assert.match(updated, /\[\[projects\]\]\npath = "D:\/work"/);
 	assert.match(updated, /\[mcp_servers\.nota\]\ncommand = "node"/);
 	assert.doesNotMatch(updated, /command = "old"/);
+
+	const inlineConflict = '[mcp_servers]\nnota = { command = "old" }\n';
+	assert.throws(() => upsertTomlMcpServer(inlineConflict, { command: "node", args: ["src/mcp.ts"] }), /重复键/);
 });

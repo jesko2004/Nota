@@ -37,6 +37,7 @@
 		"web": "node --disable-warning=ExperimentalWarning src/web.ts",
 		"mcp": "node --disable-warning=ExperimentalWarning src/mcp.ts",
 		"connect": "node --disable-warning=ExperimentalWarning src/connect-cli.ts",
+		"import": "node --disable-warning=ExperimentalWarning src/import-cli.ts",
 		"lint": "biome check .",
 		"format": "biome check --write .",
 		"check": "npm run typecheck && npm run lint && npm test",
@@ -49,8 +50,8 @@
 		"typescript": "7.0.2"
 	},
 	"dependencies": {
-		"@earendil-works/pi-ai": "1.5.0",
-		"@earendil-works/pi-coding-agent": "1.5.0",
+		"@earendil-works/pi-ai": "1.9.0",
+		"@earendil-works/pi-coding-agent": "1.9.0",
 		"typebox": "1.3.27"
 	}
 }

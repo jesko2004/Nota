@@ -1,4 +1,4 @@
-# 一条命令装好并启动助理（Windows）。在 PowerShell 里运行：
+﻿# 一条命令装好并启动助理（Windows）。在 PowerShell 里运行：
 #   irm https://raw.githubusercontent.com/jesko2004/assistant-app/main/scripts/install.ps1 | iex
 # 程序装在 用户文件夹\assistant\app，数据在旁边的 data；已经装过就更新到最新版。以后双击 app 里的 start-assistant.bat 启动。
 # 可以用环境变量改：PA_HOME 安装位置，PA_REPO 代码仓库地址。
@@ -45,7 +45,7 @@
 		}
 		Write-Host ""
 		Write-Host "装好了。以后双击 $dir\start-assistant.bat 就能启动。" -ForegroundColor Green
-		Write-Host "现在启动，浏览器会自动打开；第一次会让你选模型、填 key。"
+		Write-Host "现在启动，浏览器会自动打开；不用填 API key 也能直接接入其他 AI、导入旧记忆、查改记忆，想内置聊天时再按需配 key。"
 		npm.cmd start -s
 	} finally {
 		Pop-Location

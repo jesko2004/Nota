@@ -39,7 +39,7 @@ fi
 
 echo ""
 echo "装好了。以后运行 cd $DIR && npm start 就能启动。"
-echo "现在启动，浏览器会自动打开；第一次会让你选模型、填 key。"
+echo "现在启动，浏览器会自动打开；不用填 API key 也能直接接入其他 AI、导入旧记忆、查改记忆，想内置聊天时再按需配 key。"
 # 用 curl ... | sh 运行时，标准输入是下载下来的脚本，要换成键盘，Ctrl+C 和 Q 才能用。
 if (: </dev/tty) 2>/dev/null; then exec npm start -s </dev/tty; fi
 exec npm start -s

@@ -442,8 +442,203 @@ button.quiet:hover:not(:disabled) {
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 12px;
-	padding-bottom: 14px;
+	padding-bottom: 12px;
+}
+
+.connect-tabs {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	border-bottom: 1px solid var(--line);
+}
+
+.connect-tabs button {
+	position: relative;
+	min-height: 36px;
+	padding: 0 10px 8px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--muted);
+	font-size: 13.5px;
+	font-weight: 400;
+}
+
+.connect-tabs button:hover:not(:disabled) {
+	background: transparent;
+	border-color: transparent;
+	color: var(--text);
+}
+
+.connect-tabs button[aria-selected="true"] {
+	color: var(--text);
+	font-weight: 600;
+}
+
+.connect-tabs button[aria-selected="true"]::after {
+	content: "";
+	position: absolute;
+	left: 6px;
+	right: 6px;
+	bottom: -1px;
+	height: 2px;
+	background: var(--accent);
+}
+
+.connect-panel [hidden] {
+	display: none;
+}
+
+/* 只读导入旧记忆区 */
+.import-pane {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.import-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.import-toolbar-left {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.import-toolbar button,
+.import-paste-actions button {
+	min-height: 34px;
+	padding: 0 12px;
+	font-size: 13px;
+}
+
+.import-paste-box {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px 14px;
+	border: 1px solid var(--border-control);
+	border-left: 3px solid var(--accent);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+}
+
+.import-paste-box input,
+.import-paste-box textarea {
+	width: 100%;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
+	background: var(--bg);
+	padding: 8px 11px;
+	font-size: 13.5px;
+	line-height: 20px;
+}
+
+.import-paste-box input {
+	min-height: 36px;
+}
+
+.import-paste-box textarea {
+	min-height: 88px;
+	resize: vertical;
+}
+
+.import-paste-box input:focus,
+.import-paste-box textarea:focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+	outline: 2px solid transparent;
+}
+
+.import-paste-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.import-summary {
+	margin: 0;
+	color: var(--muted);
+	font-size: 12.5px;
+	line-height: 19px;
+}
+
+.import-summary:empty {
+	display: none;
+}
+
+.import-list {
+	display: flex;
+	flex-direction: column;
+}
+
+.import-item {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 11px 4px;
+	border-bottom: 1px solid var(--line);
+	cursor: pointer;
+}
+
+.import-item.imported {
+	opacity: 0.62;
+	cursor: default;
+}
+
+.import-item input[type="checkbox"] {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 3px 0 0;
+	accent-color: var(--accent);
+	cursor: pointer;
+}
+
+.import-item.imported input[type="checkbox"] {
+	cursor: default;
+}
+
+.import-item-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.import-item-content {
+	margin: 0;
+	font-size: 14px;
+	line-height: 22px;
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+
+.import-item-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin: 4px 0 0;
+	font-size: 12px;
+	line-height: 18px;
+	color: var(--muted);
+}
+
+.import-type {
+	color: var(--secondary);
+}
+
+.import-flag.cautious {
+	color: var(--secondary);
+}
+
+.import-flag.exists {
+	color: var(--accent);
 }
 
 .connect-head h2 {
@@ -1565,6 +1760,10 @@ body.incognito .composer {
 	.ledger-add-actions button,
 	.workbench-actions button,
 	.connect-actions button,
+	.connect-tabs button,
+	.import-toolbar button,
+	.import-paste-actions button,
+	.import-paste-box input,
 	.ledger-tabs button,
 	.ledger-actions button,
 	.ledger-filter button,

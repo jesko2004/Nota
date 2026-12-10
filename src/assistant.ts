@@ -24,6 +24,7 @@ import {
 import { formatContextSnippet, formatExport } from "./memory/export.ts";
 import type { ExtractionSummary, ExtractMemories } from "./memory/extraction.ts";
 import { describeMemoryChange, memoryChangesBetween, memoryHead, undoMemoryChange } from "./memory/history.ts";
+import { type ImportItemInput, normalizeForDedupe, sanitizeSourceLabel } from "./memory/import.ts";
 import { type LedgerEntry, readLedger, undoLedgerEntry } from "./memory/ledger.ts";
 import { needsReview } from "./memory/origin.ts";
 import {
@@ -100,6 +101,8 @@ export interface Assistant {
 	invalidateMemory(id: string): Promise<string>;
 	/** 用户在“关于我”里手动记一条新记忆：标为亲口说，立即可被其他 AI 读到。 */
 	addMemory(content: string, type: MemoryType): Promise<string>;
+	/** 从其他 Agent 旧记忆文件勾选导入多条记忆（只读来源、自动去重与脱敏、单次原子 Git 提交可一键撤销）。 */
+	importMemories(items: ImportItemInput[]): Promise<{ added: number; skipped: number; importedContents?: string[]; message: string }>;
 	/** 用户在“关于我”里改了一条记忆：记下新的写法，旧的作废并写明被它取代。返回要告诉用户的话。 */
 	editMemory(id: string, content: string): Promise<string>;
 	/** 用户说一条推断的记忆对不对：对就算确认过，不对就作废。 */
@@ -594,6 +597,70 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			undoNotices.push(`用户刚在记忆活页手动记下了：${added.content}。之后相关问题以此为准。`);
 			return `已记住：${added.content}`;
 		},
+		async importMemories(items) {
+			if (!Array.isArray(items) || items.length === 0) throw new Error("请至少勾选一条要导入的记忆");
+			if (items.length > 50) throw new Error("单次最多导入 50 条，请分批勾选");
+			const today = new Date(now()).toLocaleDateString("sv");
+			let added = 0;
+			let skipped = 0;
+			const importedContents: string[] = [];
+			await conversation.exclusive(async () => {
+				const existing = (await memories.read()).filter((memory) => memory.status === "active");
+				const seen = new Set(existing.map((memory) => normalizeForDedupe(memory.content)));
+				const toWrite: { content: string; type: MemoryType; source: string; origin: { kind: "said" } }[] = [];
+				const labels = new Set<string>();
+				for (const item of items) {
+					const content = String(item.content ?? "")
+						.replace(/\p{Cc}+/gu, " ")
+						.replace(/\s+/g, " ")
+						.trim();
+					if (!content || content.length > MAX_EDIT_LENGTH) {
+						skipped++;
+						continue;
+					}
+					if (!MEMORY_TYPES.includes(item.type) || scrubText(content) !== content) {
+						skipped++;
+						continue;
+					}
+					const key = normalizeForDedupe(content);
+					if (!key || seen.has(key)) {
+						skipped++;
+						continue;
+					}
+					seen.add(key);
+					const label = sanitizeSourceLabel(item.sourceLabel, "外部 AI");
+					labels.add(label);
+					toWrite.push({
+						content,
+						type: item.type,
+						source: `从 ${label} 导入，${today}`,
+						origin: { kind: "said" },
+					});
+					importedContents.push(content);
+				}
+				if (toWrite.length > 0) {
+					const sourceSummary = [...labels].slice(0, 3).join(" / ");
+					const subject =
+						toWrite.length === 1
+							? `memory: 导入「${toWrite[0].content}」（来自${sourceSummary}）`
+							: `memory: 导入 ${toWrite.length} 条记忆（来自${sourceSummary}）`;
+					if (memories.addBatch) {
+						await memories.addBatch(toWrite, subject);
+					} else {
+						for (const entry of toWrite) await memories.add(entry);
+					}
+					added = toWrite.length;
+				}
+			});
+			if (added > 0) {
+				undoNotices.push(`用户刚从外部 AI 勾选导入了 ${added} 条记忆，之后相关问题以此为准。`);
+			}
+			const message =
+				added > 0
+					? `已导入 ${added} 条记忆${skipped > 0 ? `（跳过 ${skipped} 条重复或无效）` : ""}，已记入本地 Git，可一键撤销。`
+					: "选中的条目都已经在记忆库里或无法写入，没有重复写入。";
+			return { added, skipped, importedContents, message };
+		},
 		async editMemory(id, raw) {
 			const content = raw.replace(/\s+/g, " ").trim();
 			if (!content) throw new Error("内容是空的");
@@ -620,9 +687,20 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			return `已把“${old.content}”改成“${content}”`;
 		},
 		async reviewMemory(id, correct) {
-			const target = (await memories.read()).find((memory) => memory.id === id);
-			if (!target || !needsReview(target)) throw new Error("这条已经不用核实了，刷新看看");
-			return reviewInferred(id, correct);
+			return conversation.exclusive(async () => {
+				const target = (await memories.read()).find((memory) => memory.id === id);
+				if (!target || !needsReview(target)) throw new Error("这条已经不用核实了，刷新看看");
+				if (!correct) {
+					const memory = await memories.invalidate(id, { reason: "用户说这条推断不对" });
+					undoneInConversation.push(`作废 ${memory.id} 「${memory.content}」`);
+					undoNotices.push(
+						`用户刚作废了这条记忆：${memory.content}。它已经不算数，这段对话里之前相关的话也不要再当成事实，以记忆库现在的内容为准。`,
+					);
+					return `已作废：${memory.content}`;
+				}
+				const memory = await memories.confirm(id);
+				return `“${memory.content}”算你确认过了`;
+			});
 		},
 		async exportMemories() {
 			const [all, entries, about] = await Promise.all([memories.read(), readLedger(memoriesDir), readAboutProfile(options.profilePath)]);

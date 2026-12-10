@@ -1,6 +1,6 @@
 import { commitFiles, git } from "../git.ts";
-import { describeMemoryChange, undoMemoryChange } from "./history.ts";
-import { readMemories, undoMemorySection } from "./store.ts";
+import { describeMemoryChange, undoMemoryChangeUnlocked } from "./history.ts";
+import { readMemories, undoMemorySectionUnlocked, withMemoryLock } from "./store.ts";
 
 /** 一次修改里动到的一条记忆。 */
 export interface LedgerItem {
@@ -149,28 +149,30 @@ export function parseItems(patch: string): LedgerItem[] {
  * 后来的改动挨着同一处导致冲突时，改成按意思撤销：新增的删掉，作废的恢复。
  * 提交信息和 Git 撤销一样，所以 /undo、/back 和账本都认得它已经撤销过。
  */
-export async function undoLedgerEntry(dir: string, entry: LedgerEntry): Promise<void> {
-	try {
-		await undoMemoryChange(dir, entry);
-		return;
-	} catch (error) {
-		if (entry.kind !== "change" || entry.items.length === 0 || entry.items.some((item) => item.action === "edited")) throw error;
-	}
-	// 先全部检查一遍再动手，免得撤销到一半。
-	const current = await readMemories(dir);
-	for (const item of entry.items) {
-		const found = current.find((memory) => memory.id === item.id && memory.content === item.content);
-		const ready =
-			item.action === "added"
-				? Boolean(found)
-				: item.action === "confirmed"
-					? Boolean(found?.confirmedAt)
-					: found?.status === "invalidated";
-		if (!ready) throw new Error(`撤销不了：“${item.content}”后来又被改过。记忆没有变化。`);
-	}
-	const files = new Set<string>();
-	for (const item of entry.items) {
-		if (item.action !== "edited") files.add(await undoMemorySection(dir, { ...item, action: item.action }));
-	}
-	await commitFiles(dir, [...files], `Revert "${entry.subject}"\n\nThis reverts commit ${entry.sha}.`);
+export function undoLedgerEntry(dir: string, entry: LedgerEntry): Promise<void> {
+	return withMemoryLock(dir, async () => {
+		try {
+			await undoMemoryChangeUnlocked(dir, entry);
+			return;
+		} catch (error) {
+			if (entry.kind !== "change" || entry.items.length === 0 || entry.items.some((item) => item.action === "edited")) throw error;
+		}
+		// 先全部检查一遍再动手，免得撤销到一半。
+		const current = await readMemories(dir);
+		for (const item of entry.items) {
+			const found = current.find((memory) => memory.id === item.id && memory.content === item.content);
+			const ready =
+				item.action === "added"
+					? Boolean(found)
+					: item.action === "confirmed"
+						? Boolean(found?.confirmedAt)
+						: found?.status === "invalidated";
+			if (!ready) throw new Error(`撤销不了：“${item.content}”后来又被改过。记忆没有变化。`);
+		}
+		const files = new Set<string>();
+		for (const item of entry.items) {
+			if (item.action !== "edited") files.add(await undoMemorySectionUnlocked(dir, { ...item, action: item.action }));
+		}
+		await commitFiles(dir, [...files], `Revert "${entry.subject}"\n\nThis reverts commit ${entry.sha}.`);
+	});
 }

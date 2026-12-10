@@ -1,4 +1,5 @@
 import { git } from "../git.ts";
+import { withMemoryLock } from "./store.ts";
 
 export interface MemoryChangeCommit {
 	sha: string;
@@ -83,7 +84,12 @@ export async function memoryChangesBetween(dir: string, from: string, to: string
 }
 
 /** 撤销一次记忆变化。撤销不了时文件保持原样，并抛错说明原因。 */
-export async function undoMemoryChange(dir: string, change: MemoryChangeCommit): Promise<void> {
+export function undoMemoryChange(dir: string, change: MemoryChangeCommit): Promise<void> {
+	return withMemoryLock(dir, () => undoMemoryChangeUnlocked(dir, change));
+}
+
+/** 已持有 withMemoryLock 时调用的内部版本，供 undoLedgerEntry 复用。 */
+export async function undoMemoryChangeUnlocked(dir: string, change: MemoryChangeCommit): Promise<void> {
 	try {
 		await git(dir, "revert", "--no-edit", change.sha);
 	} catch {
@@ -93,8 +99,15 @@ export async function undoMemoryChange(dir: string, change: MemoryChangeCommit):
 	}
 }
 
-/** 给人看的说法：去掉 memory: 前缀和长长的会话编号。 */
+/** 给人看的说法：去掉 memory: 前缀和末尾来源括号。 */
 export function describeMemoryChange(subject: string): string {
-	// 来源里可能还套着括号，比如“（来自会话 s，2026-11-12（读过外部内容））”，所以一直匹配到末尾。
-	return subject.replace(/^memory:\s*/, "").replace(/（来自.*）$/, "");
+	// 仅去掉尾部来源括号（例如「...」（来自会话 s，2026-11-12）），避免误截记忆正文里的“（来自...）”。
+	const stripped = subject.replace(/^memory:\s*/, "");
+	const lastQuote = stripped.lastIndexOf("」");
+	if (lastQuote >= 0) {
+		const head = stripped.slice(0, lastQuote + 1);
+		const tail = stripped.slice(lastQuote + 1).replace(/（来自.*）$/s, "");
+		return head + tail;
+	}
+	return stripped.replace(/（来自[^（]*）$/, "");
 }

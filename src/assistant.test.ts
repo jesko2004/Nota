@@ -967,3 +967,48 @@ test("零 key 记忆底座模式：不建会话也能启动、手动记一条、
 		await zeroAssistant.close();
 	}
 });
+
+test("importMemories：批量只读导入旧记忆，自动去重、拦密钥、标明来源并可 Git 撤销", async () => {
+	await start();
+	await memories.add({ content: "不吃香菜", type: "preference", source: "会话 s，2026-11-02" });
+
+	const result = await assistant.importMemories([
+		{ content: "回答先给结论再展开", type: "preference", sourceLabel: "Claude Code" },
+		{ content: "不吃香菜", type: "preference", sourceLabel: "Codex" },
+		{ content: "API Key 是 sk-1234567890abcdef1234", type: "fact", sourceLabel: "Cursor" },
+		{ content: "平时主力用 Windows + PowerShell", type: "fact", sourceLabel: "Codex" },
+	]);
+	assert.equal(result.added, 2);
+	assert.equal(result.skipped, 2);
+	assert.match(result.message, /已导入 2 条记忆/);
+
+	const all = await memories.read();
+	const imported = all.filter((item) => item.source.startsWith("从 "));
+	assert.equal(imported.length, 2);
+	const claudeItem = imported.find((item) => item.content === "回答先给结论再展开");
+	const codexItem = imported.find((item) => item.content === "平时主力用 Windows + PowerShell");
+	assert.ok(claudeItem);
+	assert.ok(codexItem);
+	assert.match(claudeItem.source, /^从 Claude Code 导入，\d{4}-\d{2}-\d{2}$/);
+	assert.match(codexItem.source, /^从 Codex 导入，\d{4}-\d{2}-\d{2}$/);
+	assert.equal(claudeItem.origin, "said");
+
+	// 批量导入生成单次原子 Git 提交，一次撤销即可全部回滚
+	const { entries } = await assistant.ledger();
+	const batchEntry = entries.find((entry) => entry.title.includes("导入 2 条记忆"));
+	assert.ok(batchEntry?.undoable);
+	await assistant.undoChange(batchEntry.sha);
+	const afterUndo = await memories.read();
+	assert.equal(
+		afterUndo.some((item) => item.content === "回答先给结论再展开"),
+		false,
+	);
+	assert.equal(
+		afterUndo.some((item) => item.content === "平时主力用 Windows + PowerShell"),
+		false,
+	);
+	assert.equal(
+		afterUndo.some((item) => item.content === "不吃香菜"),
+		true,
+	);
+});

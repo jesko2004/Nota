@@ -26,6 +26,7 @@ const COMMANDS = [
 	{ name: "/undo", hint: "", desc: "撤销最近一次记忆变化，对话不变", keywords: "撤销 还原 恢复 undo" },
 	{ name: "/about", hint: "[关键词]", desc: "打开“关于我”和记忆账本，带关键词直接筛选", keywords: "关于我 账本 档案 记忆 about ledger" },
 	{ name: "/connect", hint: "", desc: "接入 Claude Code、Codex、Cursor 等其他 AI", keywords: "接入 连接 mcp claude codex cursor connect" },
+	{ name: "/import", hint: "", desc: "只读扫描并勾选导入其他 AI 已有旧记忆", keywords: "导入 旧记忆 迁移 claude codex cursor import" },
 	{
 		name: "/copy",
 		hint: "",
@@ -902,7 +903,11 @@ composer.addEventListener("submit", async (event) => {
 		return;
 	}
 	if (text === "/connect") {
-		void window.connectView?.open();
+		void window.connectView?.open("clients");
+		return;
+	}
+	if (text === "/import") {
+		void window.connectView?.openImport();
 		return;
 	}
 	if (text === "/copy") {
@@ -1028,6 +1033,10 @@ document.addEventListener("keydown", (event) => {
 			return;
 		}
 		if (window.connectView?.isOpen()) {
+			if (window.connectView.handleEscape?.()) {
+				event.preventDefault();
+				return;
+			}
 			event.preventDefault();
 			window.connectView.close();
 			return;

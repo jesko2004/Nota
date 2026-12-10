@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 
 // 聊天页和设置页共用：口令、网页地址、打开浏览器。
 
-const TOKEN_FILE = ".web-token";
+const TOKEN_FILE = join(resolve(import.meta.dirname, "../../.."), ".web-token");
 
 /** 口令存在文件里，这样重启后收藏的页面还能用。文件不进 Git。 */
 export async function readOrCreateToken(): Promise<string> {
@@ -22,7 +23,7 @@ export function linkHost(host: string): string {
 
 /** 带口令的地址，点开就能进。 */
 export function pageUrl(host: string, port: number, token: string): string {
-	return `http://${linkHost(host)}:${port}/#token=${token}`;
+	return `http://${linkHost(host)}:${port}/#token=${encodeURIComponent(token)}`;
 }
 
 /** 日志里显示的地址。口令是自己设的就不带上：服务器上的日志可能被别人看到。 */

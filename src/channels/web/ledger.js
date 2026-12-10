@@ -265,7 +265,7 @@ function memoryCard(memory, active) {
 	card.append(headline);
 
 	const meta = active ? [] : [TYPE_LABELS[memory.type] ?? memory.type];
-	const mcpClient = mcpClientOf(memory.source);
+	const externalSource = externalSourceOf(memory.source);
 	const learned = dateOf(memory.source);
 	if (learned) meta.push(`${learned}记`);
 	if (memory.origin === "said") {
@@ -276,7 +276,9 @@ function memoryCard(memory, active) {
 					? "你在这里改的"
 					: memory.source.startsWith("手动记下")
 						? "手动记下"
-						: "亲口说",
+						: externalSource?.kind === "import"
+							? `从 ${externalSource.label} 导入`
+							: "亲口说",
 		);
 	} else if (memory.origin === "external") {
 		meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
@@ -293,9 +295,9 @@ function memoryCard(memory, active) {
 			meta.push(by ? `由“${by.content}”取代` : `由 ${memory.replacedBy} 取代`);
 		}
 	}
-	if (mcpClient || meta.length > 0) {
+	if (externalSource || meta.length > 0) {
 		const metaRow = element("p", "ledger-meta");
-		if (mcpClient) metaRow.append(element("span", "source-badge", mcpClient));
+		if (externalSource) metaRow.append(element("span", "source-badge", externalSource.label));
 		if (meta.length > 0) metaRow.append(element("span", "", meta.join(" · ")));
 		card.append(metaRow);
 	}
@@ -501,6 +503,7 @@ async function runAction(path, body) {
 		ledgerMessage.textContent = "没发出去，请检查连接。";
 	}
 	await loadLedger({ silent: true });
+	window.connectView?.invalidateImportCache?.();
 }
 
 function touches(entry, focus) {
@@ -654,11 +657,13 @@ function shownOriginOf(memory) {
 	return memory.origin === "inferred" && memory.confirmedAt ? "confirmed" : memory.origin;
 }
 
-/** 识别通过 MCP 写入的外部 AI 客户端名称，在活页里展示清晰来源标示。 */
-function mcpClientOf(source) {
-	const match = String(source || "").match(/^(.+?)\s*通过 MCP/);
-	if (!match) return "";
-	const raw = match[1].trim();
+/** 识别通过 MCP 写入或只读导入的外部 AI 来源名称，在活页里展示清晰来源标示。 */
+function externalSourceOf(source) {
+	const text = String(source || "");
+	const mcpMatch = text.match(/^(.+?)\s*通过 MCP/);
+	const importMatch = text.match(/^从\s*(.+)\s*导入(?:，|$)/);
+	const raw = mcpMatch ? mcpMatch[1].trim() : importMatch ? importMatch[1].trim() : "";
+	if (!raw) return null;
 	const aliases = {
 		"claude-code": "Claude Code",
 		"claude code": "Claude Code",
@@ -669,5 +674,8 @@ function mcpClientOf(source) {
 		antigravity: "Antigravity",
 		"cherry-studio": "Cherry Studio",
 	};
-	return aliases[raw.toLowerCase()] ?? raw;
+	return {
+		kind: mcpMatch ? "mcp" : "import",
+		label: aliases[raw.toLowerCase()] ?? raw,
+	};
 }

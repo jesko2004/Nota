@@ -1,4 +1,7 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import { git } from "./git.ts";
+import { withMemoryLock } from "./memory/store.ts";
 import { hideUrlCredentials } from "./status.ts";
 
 export interface BackupOptions {
@@ -9,11 +12,20 @@ export interface BackupOptions {
 
 /** 把还没提交的日志和会话提交掉，设了远程仓库就推上去。没有新内容也会推：上次可能推失败了。 */
 export async function backupData({ dataDir, remote }: BackupOptions): Promise<void> {
-	await git(dataDir, "add", "-A");
-	const { stdout } = await git(dataDir, "status", "--porcelain");
-	if (stdout.trim()) {
-		await git(dataDir, "commit", "-q", "-m", `backup: 日志和会话 ${new Date().toLocaleDateString("sv")}`);
-	}
+	const commit = async () => {
+		await git(dataDir, "add", "-A");
+		const { stdout } = await git(dataDir, "status", "--porcelain");
+		if (stdout.trim()) {
+			await git(dataDir, "commit", "-q", "-m", `backup: 日志和会话 ${new Date().toLocaleDateString("sv")}`);
+		}
+	};
+	const memoriesDir = join(dataDir, "memories");
+	const hasMemories = await stat(memoriesDir).then(
+		(info) => info.isDirectory(),
+		() => false,
+	);
+	if (hasMemories) await withMemoryLock(memoriesDir, commit);
+	else await commit();
 	if (remote) await git(dataDir, "push", "-q", remote, "HEAD:main");
 }
 
