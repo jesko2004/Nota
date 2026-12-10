@@ -57,8 +57,11 @@ test("服务器上没配过 Git 身份：新建和克隆来的仓库都能提交
 
 test("默认文件里没有个人信息", async () => {
 	await ensureDataRepo(dir);
+	const profile = JSON.parse(await readFile(join(dir, "profile.json"), "utf8"));
+	assert.equal(profile.basic.name, "用户");
+	assert.equal(profile.basic.city, "");
 	for (const file of ["profile.json", "prompts/system.md", "prompts/extract.md"]) {
-		assert.doesNotMatch(await readFile(join(dir, file), "utf8"), /Andy|foggy/, file);
+		assert.doesNotMatch(await readFile(join(dir, file), "utf8"), /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/, file);
 	}
 });
 

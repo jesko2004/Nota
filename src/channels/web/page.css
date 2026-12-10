@@ -1,37 +1,68 @@
 /*
- * 界面方向：一个记得你、而且每件事都说得清出处的助理。
- * 安静、可信、有点温度，像纸质笔记本和档案卡：暖色中性的纸面，墨绿只留给要紧的地方。
- * 专属细节是“出处标记”：实心点 = 亲口说，空心圈 = 推断，小方块 = 来自网页。
+ * 界面方向：纸面笔记与活页记忆工作台（ENERGY 2 / RHYTHM 3 / MOTION 1）。
+ * 桌面端采用非对称双栏：左侧为无气泡的编辑式问答纸页，右侧为微深一度的活页记忆簿，
+ * 让“每件事看得见出处、改得回去”直接出现在第一屏，而不是藏在按钮后面。
+ * 专属识别符号：四形出处标记（实心点 = 亲口说，空心灰圈 = 推断待核实，空心绿圈 = 已核实，方块 = 来自网页）与横向时间刻度。
  */
 :root {
-	--bg: #f7f4ee;
+	--bg: #f8f5ef;
+	--leaf-bg: #f1ece2;
 	--surface: #fdfbf7;
-	--raised: #efe9df;
+	--raised: #e7e0d3;
 	--text: #1f1b16;
-	--secondary: #5e554a;
-	--muted: #7b7266;
-	--line: rgba(31, 27, 22, 0.1);
-	--line-strong: rgba(31, 27, 22, 0.18);
-	--accent: #2f6b5e;
+	--secondary: #494138;
+	--muted: #5f564c;
+	--line: rgba(31, 27, 22, 0.12);
+	--border-control: #857c70;
+	--accent: #235a4e;
+	--accent-soft: rgba(35, 90, 78, 0.22);
 	--accent-text: #ffffff;
-	--danger: #b4382b;
+	--danger: #a63024;
+	--chat-max: 680px;
+	--gutter: clamp(16px, 2.8vw, 32px);
+	--radius-control: 6px;
+	--radius-panel: 8px;
 	--ease: cubic-bezier(0.22, 1, 0.36, 1);
 	--mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--bg: #151412;
+	--leaf-bg: #1b1916;
+	--surface: #221f1c;
+	--raised: #2b2824;
+	--text: #f1ebe1;
+	--secondary: #c0b8ac;
+	--muted: #a49d92;
+	--line: rgba(241, 235, 225, 0.12);
+	--border-control: #827b71;
+	--accent: #72baa9;
+	--accent-soft: rgba(114, 186, 169, 0.28);
+	--accent-text: #0e1e1a;
+	--danger: #ec8979;
+}
+
 @media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #161513;
-		--surface: #1c1a18;
-		--raised: #262421;
-		--text: #efe9de;
-		--secondary: #aaa398;
-		--muted: #8a847a;
-		--line: rgba(239, 233, 222, 0.09);
-		--line-strong: rgba(239, 233, 222, 0.16);
-		--accent: #6fb5a4;
-		--accent-text: #10201c;
-		--danger: #e5806f;
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+		--bg: #151412;
+		--leaf-bg: #1b1916;
+		--surface: #221f1c;
+		--raised: #2b2824;
+		--text: #f1ebe1;
+		--secondary: #c0b8ac;
+		--muted: #a49d92;
+		--line: rgba(241, 235, 225, 0.12);
+		--border-control: #827b71;
+		--accent: #72baa9;
+		--accent-soft: rgba(114, 186, 169, 0.28);
+		--accent-text: #0e1e1a;
+		--danger: #ec8979;
 	}
 }
 
@@ -51,7 +82,7 @@ body {
 	height: 100dvh;
 	background: var(--bg);
 	color: var(--text);
-	font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+	font: 15.5px/1.75 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 button,
@@ -62,36 +93,69 @@ select {
 	color: inherit;
 }
 
-/* 按钮三种：主要（墨绿底）、次要（纸面加细线）、安静（无边框，悬停才有底色） */
+/* 基础交互反馈：所有可点控件统一手型指针，禁用态明确不可操作。 */
+a[href],
+button,
+summary,
+select,
+label[for],
+[role="button"],
+[role="tab"],
+[role="option"] {
+	cursor: pointer;
+}
+
+/* 三级按钮体系：主操作（墨绿实底）、次操作（纸面配 3:1 清晰边框）、轻量操作（无框悬停显底）。 */
 button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	min-height: 32px;
+	min-height: 34px;
 	padding: 0 12px;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
 	background: var(--surface);
-	font-size: 14px;
+	color: var(--text);
+	font-size: 13.5px;
+	font-weight: 500;
 	line-height: 20px;
-	cursor: pointer;
+	white-space: nowrap;
 	transition:
 		background-color 150ms var(--ease),
 		border-color 150ms var(--ease),
-		color 150ms var(--ease);
+		color 150ms var(--ease),
+		box-shadow 150ms var(--ease);
 }
 
 button:hover:not(:disabled) {
 	background: var(--raised);
+	border-color: var(--text);
 }
 
 button:active:not(:disabled) {
 	transform: scale(0.98);
 }
 
-button:disabled {
-	opacity: 0.5;
-	cursor: default;
+button:disabled,
+input:disabled,
+textarea:disabled,
+select:disabled {
+	opacity: 0.48;
+	cursor: not-allowed;
+}
+
+button.quiet {
+	border-color: transparent;
+	background: transparent;
+	color: var(--secondary);
+	font-weight: 400;
+	padding: 0 10px;
+}
+
+button.quiet:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: transparent;
+	color: var(--text);
 }
 
 .composer button,
@@ -109,8 +173,9 @@ button:disabled {
 .ledger-actions .approve:hover:not(:disabled),
 .setup button:hover:not(:disabled),
 .login button:hover:not(:disabled) {
+	border-color: var(--accent);
 	background: var(--accent);
-	opacity: 0.9;
+	filter: brightness(1.06);
 }
 
 :focus-visible {
@@ -118,39 +183,51 @@ button:disabled {
 	outline-offset: 2px;
 }
 
-/* 顶栏 */
+/* 顶部眉标：极简一行，不抢主内容注意力。 */
 .bar {
+	flex: none;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
+	justify-content: space-between;
 	gap: 8px 16px;
-	min-height: 56px;
-	padding: 12px max(16px, env(safe-area-inset-left));
+	min-height: 50px;
+	padding: 8px var(--gutter);
 	border-bottom: 1px solid var(--line);
+	background: var(--bg);
+}
+
+.bar-identity {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
 }
 
 .bar h1 {
 	margin: 0;
-	font-size: 16px;
-	font-weight: 500;
-	line-height: 24px;
+	font-size: 15.5px;
+	font-weight: 600;
+	line-height: 22px;
+	letter-spacing: 0.02em;
 }
 
 .status {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
 	color: var(--muted);
-	font-size: 13px;
+	font-size: 12.5px;
+	line-height: 18px;
 }
 
-/* 连着就是一个墨绿的小点，断了变红。 */
 .status::before {
 	content: "";
+	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: var(--line-strong);
+	background: var(--border-control);
 }
 
 .status.live::before {
@@ -168,72 +245,140 @@ button:disabled {
 .commands {
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	margin-left: auto;
+	gap: 6px;
 }
 
-.commands button {
-	border-color: transparent;
-	background: transparent;
-	color: var(--secondary);
-}
-
-.commands button:hover:not(:disabled) {
+.commands #open-ledger[aria-expanded="true"] {
 	background: var(--raised);
-	color: var(--text);
+	border-color: var(--border-control);
 }
 
-/* “记忆”是这个助理最有特色的入口，比别的按钮稍微显眼一点。 */
-.commands #open-ledger {
-	border-color: var(--line-strong);
-	background: var(--surface);
-	color: var(--text);
-}
-
-/* 不记模式开启时才显示的状态标签，虚线和底部的提示呼应。 */
 .commands .incognito-tag {
 	border: 1px dashed var(--accent);
+	background: transparent;
 	color: var(--accent);
-	font-size: 13px;
+	font-size: 12.5px;
+}
+
+.commands .incognito-tag:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: var(--accent);
 }
 
 .commands .incognito-tag[hidden] {
 	display: none;
 }
 
-/* 对话 */
-.log {
+/* 桌面非对称双栏工作台：左侧主对话纸页，右侧活页记忆簿。 */
+.workspace {
 	flex: 1;
-	overflow-y: auto;
-	padding: 24px max(16px, calc((100% - 720px) / 2));
+	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+}
+
+.workspace.ledger-collapsed {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-pane {
+	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 20px;
+	background: var(--bg);
 }
 
+.chat-pane[hidden] {
+	display: none;
+}
+
+/* 对话记事流：放弃“右灰气泡”套壳，改用纸面笔记式纵向问答流。 */
+.log {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 28px max(var(--gutter), calc((100% - var(--chat-max)) / 2)) 32px;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.log[hidden] {
+	display: none;
+}
+
+/* 空白页：编辑式开篇，不再放居中“可以这样开始”的模板胶囊。 */
 .empty {
-	margin: auto;
-	color: var(--muted);
-	font-size: 14px;
-	text-align: center;
+	margin: 24px 0 auto;
+	padding: 8px 0;
+	text-align: left;
 }
 
-.empty p {
-	margin: 0 0 12px;
+.empty-title {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 30px;
+	color: var(--text);
+	letter-spacing: -0.01em;
+}
+
+.empty-lead {
+	margin: 8px 0 0;
+	max-width: 52ch;
+	color: var(--secondary);
+	font-size: 14.5px;
+	line-height: 1.7;
 }
 
 .starters {
 	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 8px;
+	flex-direction: column;
+	margin-top: 22px;
+	border-top: 1px solid var(--line);
 }
 
-.starters button {
-	border-radius: 999px;
-	padding: 6px 14px;
-	color: var(--secondary);
-	font-size: 14px;
+/* 笔记横线条目，取代 AI 示范胶囊按钮。 */
+.starter-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 16px;
+	width: 100%;
+	min-height: 44px;
+	padding: 10px 6px;
+	border: 0;
+	border-bottom: 1px solid var(--line);
+	border-radius: 0;
+	background: transparent;
+	text-align: left;
+	font-weight: 400;
+	color: var(--text);
+}
+
+.starter-row:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: var(--line);
+}
+
+.starter-row:active:not(:disabled) {
+	transform: none;
+}
+
+.starter-tag {
+	flex: none;
+	color: var(--muted);
+	font-size: 12.5px;
+	min-width: 68px;
+}
+
+.starter-text {
+	flex: 1;
+	min-width: 0;
+	color: var(--text);
+	font-size: 14.5px;
+	white-space: normal;
 }
 
 .message {
@@ -252,7 +397,7 @@ button:disabled {
 .message ul,
 .message ol {
 	margin: 0 0 8px;
-	padding-left: 24px;
+	padding-left: 22px;
 }
 
 .message li + li {
@@ -268,80 +413,132 @@ button:disabled {
 	font-size: 0.875em;
 	background: var(--raised);
 	border-radius: 4px;
-	padding: 0 4px;
+	padding: 1px 5px;
 }
 
 .message pre {
 	margin: 0 0 8px;
-	padding: 12px 16px;
+	padding: 12px 14px;
 	overflow-x: auto;
 	background: var(--surface);
 	border: 1px solid var(--line);
-	border-radius: 8px;
+	border-radius: var(--radius-control);
 	font-family: var(--mono);
 	font-size: 13px;
 	line-height: 20px;
 }
 
+/* 用户发言：左对齐笔记提问条，以细墨绿左标与上方细横线开启新一轮，彻底告别气泡套壳。 */
 .message.user {
-	align-self: flex-end;
-	max-width: 80%;
-	background: var(--raised);
-	border-radius: 12px;
-	padding: 8px 16px;
+	position: relative;
+	padding: 4px 0 4px 14px;
+	border-left: 2px solid var(--accent);
+	color: var(--text);
+	font-size: 16px;
+	font-weight: 500;
+	line-height: 1.65;
 	white-space: pre-wrap;
 }
 
+.message.user:not(:first-child) {
+	margin-top: 10px;
+	padding-top: 18px;
+	border-top: 1px solid var(--line);
+	border-left: 0;
+	padding-left: 0;
+}
+
+.message.user:not(:first-child)::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 22px;
+	bottom: 4px;
+	width: 2px;
+	background: var(--accent);
+}
+
+.message.user:not(:first-child) {
+	padding-left: 14px;
+}
+
+.message.assistant {
+	padding-left: 16px;
+	color: var(--text);
+}
+
 .message.notice {
+	padding-left: 16px;
 	color: var(--muted);
 	font-size: 13px;
 	line-height: 20px;
 	white-space: pre-wrap;
 }
 
-/* 依据：每条记忆前面是出处标记，作废平时是灰的，指上去才变红。 */
+/* 依据脚注：紧贴回答下方，点击出处可在右侧活页直接查看修改历史。 */
 .citations {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 16px;
+	gap: 4px 14px;
 	margin-top: 12px;
-	padding-top: 8px;
+	padding-top: 9px;
 	border-top: 1px solid var(--line);
 	color: var(--muted);
-	font-size: 13px;
+	font-size: 12.5px;
 	line-height: 20px;
 }
 
 .citation {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: 4px;
 	color: var(--secondary);
 }
 
-.citation button {
-	min-height: 0;
-	padding: 0;
+.citation-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 28px;
+	padding: 0 4px;
 	border: 0;
-	background: none;
-	color: var(--muted);
-	font-size: 13px;
-	line-height: 20px;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--secondary);
+	font-size: 12.5px;
+	font-weight: 400;
 }
 
-.citation button:hover:not(:disabled) {
-	background: none;
+.citation-link:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: transparent;
+	color: var(--text);
+}
+
+.citation-forget {
+	min-height: 28px;
+	padding: 0 6px;
+	border-color: transparent;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--muted);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+
+.citation-forget:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: transparent;
 	color: var(--danger);
-	text-decoration: underline;
 }
 
 /* 出处标记：实心点 = 亲口说，空心圈 = 推断，小方块 = 来自网页。 */
 .mark {
 	display: inline-block;
 	flex: none;
-	width: 8px;
-	height: 8px;
+	width: 7px;
+	height: 7px;
 	border-radius: 50%;
 }
 
@@ -353,33 +550,33 @@ button:disabled {
 	border: 1.5px solid var(--muted);
 }
 
-/* 推断的、你确认过的：圈变成墨绿 */
 .mark.confirmed {
 	border: 1.5px solid var(--accent);
 }
 
 .mark.external {
-	border-radius: 2px;
+	border-radius: 1.5px;
 	background: var(--muted);
 }
 
-/* 确认：左边一条细绿线，比整圈框安静 */
+/* 确认条：仅在需要拍板时出现。 */
 .confirm {
-	border: 1px solid var(--line);
+	margin-left: 16px;
+	border: 1px solid var(--border-control);
 	border-left: 3px solid var(--accent);
-	border-radius: 12px;
+	border-radius: var(--radius-panel);
 	background: var(--surface);
 	padding: 12px 16px;
 }
 
 .confirm p {
-	margin: 0 0 8px;
+	margin: 0 0 6px;
 	font-weight: 500;
 }
 
 .confirm .details {
 	color: var(--secondary);
-	font-size: 14px;
+	font-size: 13.5px;
 	font-weight: 400;
 	line-height: 20px;
 	overflow-wrap: anywhere;
@@ -387,22 +584,22 @@ button:disabled {
 
 .confirm .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	margin-top: 12px;
 }
 
-/* 不记模式：输入框上方一条安静的提示，虚线表示这段不会留下。 */
+/* 不记模式提示条 */
 .incognito-bar {
 	margin: 0;
-	padding: 8px max(16px, calc((100% - 720px) / 2));
-	border-top: 1px dashed var(--line-strong);
+	padding: 7px max(var(--gutter), calc((100% - var(--chat-max)) / 2));
+	border-top: 1px dashed var(--accent);
 	color: var(--secondary);
-	font-size: 13px;
-	text-align: center;
+	font-size: 12.5px;
+	text-align: left;
 }
 
-.incognito-bar[hidden],
-.ledger:not([hidden]) ~ .incognito-bar {
+.incognito-bar[hidden] {
 	display: none;
 }
 
@@ -410,23 +607,25 @@ body.incognito .composer {
 	border-top-color: transparent;
 }
 
-/* 输入框与斜杠指令菜单 */
+/* 底部输入区与斜杠指令菜单 */
 .composer-wrap {
 	position: relative;
+	flex: none;
 }
 
 .slash-menu {
 	position: absolute;
-	left: max(16px, calc((100% - 720px) / 2));
-	right: max(16px, calc((100% - 720px) / 2));
-	bottom: calc(100% + 4px);
-	max-height: min(320px, 45vh);
+	left: max(var(--gutter), calc((100% - var(--chat-max)) / 2));
+	right: max(var(--gutter), calc((100% - var(--chat-max)) / 2));
+	bottom: calc(100% + 6px);
+	max-height: min(460px, 60vh);
 	overflow-y: auto;
-	border: 1px solid var(--line-strong);
-	border-radius: 10px;
+	scrollbar-width: thin;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-panel);
 	background: var(--surface);
-	box-shadow: 0 6px 20px rgba(31, 27, 22, 0.08);
-	padding: 4px;
+	box-shadow: 0 8px 24px rgba(31, 27, 22, 0.11);
+	padding: 6px;
 	z-index: 10;
 }
 
@@ -435,22 +634,24 @@ body.incognito .composer {
 }
 
 .slash-item {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(148px, auto) 1fr;
 	align-items: baseline;
 	gap: 12px;
 	width: 100%;
 	min-height: 36px;
-	padding: 6px 10px;
+	padding: 7px 10px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: 5px;
 	background: transparent;
 	text-align: left;
-	justify-content: flex-start;
+	font-weight: 400;
 }
 
 .slash-item:hover,
 .slash-item[aria-selected="true"] {
 	background: var(--raised);
+	border-color: transparent;
 }
 
 .slash-item:active {
@@ -458,10 +659,10 @@ body.incognito .composer {
 }
 
 .slash-cmd {
-	flex: none;
 	font-family: var(--mono);
 	font-size: 13px;
 	color: var(--text);
+	white-space: nowrap;
 }
 
 .slash-item[aria-selected="true"] .slash-cmd {
@@ -470,7 +671,7 @@ body.incognito .composer {
 }
 
 .slash-hint {
-	margin-left: 4px;
+	margin-left: 5px;
 	color: var(--muted);
 	font-family: inherit;
 	font-size: 12px;
@@ -490,10 +691,11 @@ body.incognito .composer {
 .login {
 	display: flex;
 	align-items: flex-end;
-	gap: 8px;
-	padding: 12px max(16px, calc((100% - 720px) / 2));
+	gap: 10px;
+	padding: 12px max(var(--gutter), calc((100% - var(--chat-max)) / 2));
 	padding-bottom: max(16px, env(safe-area-inset-bottom));
 	border-top: 1px solid var(--line);
+	background: var(--bg);
 }
 
 .composer[hidden],
@@ -505,41 +707,51 @@ body.incognito .composer {
 .login input {
 	flex: 1;
 	min-width: 0;
-	min-height: 40px;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
+	min-height: 44px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
 	background: var(--surface);
-	padding: 8px 12px;
+	padding: 10px 14px;
 	line-height: 22px;
-	transition: border-color 150ms var(--ease);
+	transition:
+		border-color 150ms var(--ease),
+		box-shadow 150ms var(--ease);
 }
 
 .composer textarea {
-	max-height: 40vh;
+	height: 44px;
+	max-height: 36vh;
 	resize: none;
+	overflow-y: auto;
 }
 
 .composer textarea:focus,
-.login input:focus {
+.login input:focus,
+.setup input:focus,
+.setup select:focus,
+.ledger-bar input:focus,
+.ledger-edit:focus {
 	border-color: var(--accent);
-	outline: none;
+	box-shadow: 0 0 0 3px var(--accent-soft);
+	outline: 2px solid transparent;
 }
 
 .composer button,
 .login button {
-	min-height: 40px;
-	padding: 0 16px;
+	min-height: 44px;
+	padding: 0 18px;
 }
 
 .composer .stop {
-	border-color: var(--line-strong);
+	border-color: var(--border-control);
 	background: var(--surface);
 	color: var(--text);
 }
 
 .composer .stop:hover:not(:disabled) {
 	background: var(--raised);
-	opacity: 1;
+	border-color: var(--text);
+	filter: none;
 }
 
 .composer .stop[hidden] {
@@ -571,26 +783,11 @@ body.incognito .composer {
 	display: none;
 }
 
-@media (max-width: 480px) {
-	.bar {
-		gap: 8px;
-	}
-
-	.slash-item {
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.slash-desc {
-		white-space: normal;
-	}
-}
-
 /* 设置页 */
 .setup-page {
 	flex: 1;
 	overflow-y: auto;
-	padding: 48px 16px;
+	padding: 40px var(--gutter);
 }
 
 .setup {
@@ -617,23 +814,19 @@ body.incognito .composer {
 
 .setup input,
 .setup select {
-	min-height: 40px;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
+	min-height: 44px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
 	background: var(--surface);
-	padding: 8px 12px;
-	transition: border-color 150ms var(--ease);
-}
-
-.setup input:focus,
-.setup select:focus {
-	border-color: var(--accent);
-	outline: none;
+	padding: 10px 14px;
+	transition:
+		border-color 150ms var(--ease),
+		box-shadow 150ms var(--ease);
 }
 
 .setup button {
 	align-self: flex-start;
-	min-height: 40px;
+	min-height: 44px;
 	margin-top: 24px;
 	padding: 0 20px;
 }
@@ -661,89 +854,131 @@ body.incognito .composer {
 	display: none;
 }
 
-/* 记忆账本 */
-.log[hidden],
+/* 右侧记忆活页：微深纸面 + 细线档案目录，不再铺满同款圆角白卡片。 */
 .ledger[hidden],
 .ledger-filter[hidden] {
 	display: none;
 }
 
 .ledger {
-	flex: 1;
+	min-width: 0;
+	min-height: 0;
 	overflow-y: auto;
-	padding: 24px max(16px, calc((100% - 720px) / 2)) 32px;
+	scrollbar-width: thin;
+	background: var(--leaf-bg);
+	border-left: 1px solid var(--line);
+	padding: 18px 20px 32px;
+	display: flex;
+	flex-direction: column;
 }
 
 .ledger-bar {
 	display: flex;
-	flex-wrap: wrap;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ledger-head-row {
+	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: 8px;
 }
 
 .ledger-bar h2 {
-	margin: 0 auto 0 0;
-	font-size: 20px;
-	font-weight: 500;
-	line-height: 28px;
+	margin: 0;
+	font-size: 14.5px;
+	font-weight: 600;
+	line-height: 22px;
+	letter-spacing: 0.02em;
+	color: var(--text);
+}
+
+.ledger-head-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
 }
 
 .ledger-bar input {
-	flex: 0 1 220px;
-	min-width: 120px;
-	min-height: 32px;
-	border: 1px solid var(--line-strong);
-	border-radius: 8px;
+	width: 100%;
+	min-height: 36px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
 	background: var(--surface);
-	padding: 4px 12px;
-	font-size: 14px;
+	padding: 6px 11px;
+	font-size: 13.5px;
+	transition:
+		border-color 150ms var(--ease),
+		box-shadow 150ms var(--ease);
 }
 
-.ledger-bar input:focus {
-	border-color: var(--accent);
-	outline: none;
-}
-
+/* 下划线标签栏：比灰色按钮盒更像纸质档案索引。 */
 .ledger-tabs {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	margin: 16px 0;
-	padding-bottom: 12px;
+	align-items: center;
+	gap: 2px;
+	margin: 14px 0 12px;
 	border-bottom: 1px solid var(--line);
 }
 
 .ledger-tabs button {
-	border-color: transparent;
+	position: relative;
+	min-height: 36px;
+	padding: 0 8px 8px;
+	border: 0;
+	border-radius: 0;
 	background: transparent;
 	color: var(--muted);
+	font-size: 13px;
+	font-weight: 400;
+}
+
+.ledger-tabs button:hover:not(:disabled) {
+	background: transparent;
+	border-color: transparent;
+	color: var(--text);
 }
 
 .ledger-tabs button[aria-selected="true"] {
-	background: var(--raised);
 	color: var(--text);
-	font-weight: 500;
+	font-weight: 600;
+}
+
+.ledger-tabs button[aria-selected="true"]::after {
+	content: "";
+	position: absolute;
+	left: 6px;
+	right: 6px;
+	bottom: -1px;
+	height: 2px;
+	background: var(--accent);
 }
 
 .ledger-filter,
 .ledger-message,
 .ledger-hint {
-	margin: 0 0 12px;
+	margin: 0 0 10px;
 	color: var(--muted);
-	font-size: 13px;
-	line-height: 20px;
+	font-size: 12.5px;
+	line-height: 19px;
 }
 
 .ledger-filter {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: 8px;
+	padding: 6px 10px;
+	border-radius: var(--radius-control);
+	background: var(--raised);
+	color: var(--secondary);
 }
 
 .ledger-filter button {
-	min-height: 24px;
+	min-height: 28px;
 	padding: 0 8px;
-	font-size: 13px;
+	font-size: 12.5px;
 }
 
 .ledger-message:empty {
@@ -753,31 +988,82 @@ body.incognito .composer {
 .ledger-list {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+}
+
+.ledger-empty {
+	margin: 16px 0;
+	color: var(--muted);
+	font-size: 13.5px;
+	line-height: 22px;
 }
 
 .ledger-group {
-	margin: 16px 0 0;
+	margin: 18px 0 6px;
 	color: var(--muted);
-	font-size: 13px;
-	font-weight: 500;
-	line-height: 20px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 18px;
+	letter-spacing: 0.04em;
 }
 
 .ledger-group:first-child {
-	margin-top: 0;
+	margin-top: 2px;
 }
 
-.ledger-item {
-	border: 1px solid var(--line);
-	border-radius: 12px;
+/* “关于我”抬头：紧致档案摘要，一行姓名与基本信息 + 出处图例。 */
+.about-head {
+	padding: 2px 0 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.about-name {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 600;
+	line-height: 24px;
+}
+
+.about-summary {
+	margin: 4px 0 0;
+	color: var(--secondary);
+	font-size: 13px;
+	line-height: 20px;
+}
+
+.ledger-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 10px 0 0;
+	color: var(--muted);
+	font-size: 11.5px;
+	line-height: 18px;
+}
+
+.ledger-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+/* 待核实区：全活页唯一使用纸面框与墨绿竖线的模块，一眼拉出真正需要你表态的项。 */
+.ledger-item.review-card {
+	margin: 8px 0 4px;
+	padding: 12px 14px;
+	border: 1px solid var(--border-control);
+	border-left: 3px solid var(--accent);
+	border-radius: var(--radius-panel);
 	background: var(--surface);
-	padding: 12px 16px;
+}
+
+/* 普通记忆与记录：直接落在活页纸面上的细横线索引行。 */
+.ledger-item {
+	padding: 11px 0;
+	border-bottom: 1px solid var(--line);
 }
 
 .ledger-item.revert {
-	background: transparent;
-	border-style: dashed;
+	border-bottom-style: dashed;
 }
 
 .ledger-item.reverted .ledger-content {
@@ -785,9 +1071,21 @@ body.incognito .composer {
 	color: var(--muted);
 }
 
+.ledger-headline {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.ledger-headline .mark {
+	position: relative;
+	top: -1px;
+}
+
 .ledger-content {
 	margin: 0;
-	line-height: 24px;
+	font-size: 14px;
+	line-height: 22px;
 	overflow-wrap: anywhere;
 }
 
@@ -795,126 +1093,132 @@ body.incognito .composer {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0 8px;
+	gap: 0 6px;
 	margin: 4px 0 0;
 	color: var(--muted);
-	font-size: 13px;
-	line-height: 20px;
+	font-size: 12.5px;
+	line-height: 19px;
 	overflow-wrap: anywhere;
 }
 
 .ledger-details {
-	margin: 8px 0 0;
-	padding-left: 20px;
+	margin: 6px 0 0;
+	padding-left: 18px;
 	color: var(--secondary);
-	font-size: 14px;
-	line-height: 22px;
+	font-size: 13px;
+	line-height: 20px;
 }
 
 .ledger-actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	margin-top: 12px;
+	gap: 4px 8px;
+	margin-top: 8px;
 }
 
+/* 普通记忆行里的操作改为安静文字按钮，不给每条记忆都画 4 个边框盒。 */
 .ledger-actions button {
 	min-height: 28px;
-	padding: 0 10px;
-	font-size: 13px;
+	padding: 0 8px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--secondary);
+	font-size: 12.5px;
+	font-weight: 400;
+}
+
+.ledger-actions button:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: transparent;
+	color: var(--text);
+}
+
+.ledger-actions button.danger-action:hover:not(:disabled) {
+	color: var(--danger);
+}
+
+.ledger-actions button.approve {
+	padding: 0 12px;
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--accent-text);
+	font-weight: 500;
+}
+
+.ledger-actions button.secondary-action {
+	padding: 0 12px;
+	border-color: var(--border-control);
+	background: var(--surface);
+	color: var(--text);
+	font-weight: 500;
+}
+
+.ledger-actions button.secondary-action:hover:not(:disabled) {
+	background: var(--raised);
+	border-color: var(--text);
 }
 
 .ledger-question {
 	color: var(--secondary);
-	font-size: 13px;
-}
-
-/* “关于我”：像档案卡的抬头，名字、几项基本信息、出处图例 */
-.about-head {
-	padding: 4px 0 12px;
-}
-
-.about-name {
-	margin: 0;
-	font-size: 18px;
-	font-weight: 500;
-	line-height: 28px;
-}
-
-.about-fields {
-	display: grid;
-	grid-template-columns: max-content 1fr;
-	gap: 2px 16px;
-	margin: 8px 0 0;
-	font-size: 14px;
-	line-height: 22px;
-}
-
-.about-fields dt {
-	color: var(--muted);
-}
-
-.about-fields dd {
-	margin: 0;
-	overflow-wrap: anywhere;
-}
-
-.ledger-legend {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 16px;
-	margin: 12px 0 0;
-	color: var(--muted);
-	font-size: 12px;
-	line-height: 18px;
-}
-
-.ledger-legend span {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
+	font-size: 12.5px;
 }
 
 .ledger-edit {
 	width: 100%;
-	min-height: 48px;
-	border: 1px solid var(--accent);
-	border-radius: 8px;
-	background: var(--bg);
-	padding: 6px 10px;
-	line-height: 22px;
+	min-height: 56px;
+	border: 1px solid var(--border-control);
+	border-radius: var(--radius-control);
+	background: var(--surface);
+	padding: 8px 10px;
+	font-size: 14px;
+	line-height: 21px;
 	resize: vertical;
+	transition:
+		border-color 150ms var(--ease),
+		box-shadow 150ms var(--ease);
 }
 
-.ledger-edit:focus {
-	outline: none;
+/* 偏好变化时间线：直接印在活页纸面上，干净竖线 + 横向短刻度。 */
+.timeline-group {
+	padding: 12px 0 16px;
+	border-bottom: 1px solid var(--line);
 }
 
-/* 偏好变化时间线 */
+.timeline-group:last-child {
+	border-bottom: 0;
+}
+
+.timeline-title {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 22px;
+	color: var(--text);
+}
+
 .timeline {
 	list-style: none;
 	margin: 12px 0 0;
 	padding: 0 0 0 16px;
-	border-left: 1px solid var(--line-strong);
+	border-left: 1px solid var(--border-control);
 }
 
 .timeline-item {
 	position: relative;
-	padding: 0 0 16px 12px;
+	padding: 0 0 14px 12px;
 }
 
 .timeline-item:last-child {
 	padding-bottom: 0;
 }
 
-/* 节点是横着的短刻度，不用圆点：圆点、圆圈、方块只用来表示出处。 */
 .timeline-item::before {
 	content: "";
 	position: absolute;
 	left: -22px;
-	top: 11px;
-	width: 12px;
+	top: 9px;
+	width: 11px;
 	height: 2px;
 	border-radius: 1px;
 	background: var(--muted);
@@ -926,18 +1230,88 @@ body.incognito .composer {
 }
 
 .timeline-item.current::before {
-	top: 10px;
+	top: 8px;
 	height: 4px;
 	border-radius: 2px;
 	background: var(--accent);
 }
 
 .timeline-item.current .ledger-content {
-	font-weight: 500;
+	font-weight: 600;
+}
+
+/* 中等宽度与平板（<= 979px）：切为单栏切换，避免双栏挤压文字。 */
+@media (max-width: 979px) {
+	.workspace {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.ledger {
+		border-left: 0;
+		padding: 20px max(var(--gutter), calc((100% - var(--chat-max)) / 2)) 36px;
+	}
+}
+
+/* 触控与窄屏（<= 768px）：全部可点控件保持 44px 最小触控高度。 */
+@media (pointer: coarse), (max-width: 768px) {
+	button,
+	.ledger-bar input,
+	.ledger-tabs button,
+	.ledger-actions button,
+	.ledger-filter button,
+	.citation-link,
+	.citation-forget,
+	.slash-item {
+		min-height: 44px;
+	}
+
+	.citation-forget {
+		padding: 0 10px;
+	}
+}
+
+/* 手机端（<= 540px） */
+@media (max-width: 540px) {
+	body {
+		font-size: 15px;
+		line-height: 1.65;
+	}
+
+	.log {
+		padding-top: 18px;
+		padding-bottom: 20px;
+		gap: 16px;
+	}
+
+	.message.assistant,
+	.message.notice {
+		padding-left: 0;
+	}
+
+	.confirm {
+		margin-left: 0;
+	}
+
+	.starter-row {
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.slash-item {
+		grid-template-columns: 1fr;
+		gap: 2px;
+	}
+
+	.slash-desc {
+		white-space: normal;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	* {
-		transition: none !important;
+	*,
+	*::before,
+	*::after {
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
 	}
 }

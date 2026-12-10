@@ -11,7 +11,7 @@ $scriptPath = $PSCommandPath
 $appDir = Split-Path -Parent $PSScriptRoot
 $logPath = Join-Path $appDir "assistant.log"
 $iconPath = Join-Path $appDir "src\channels\web\icons\icon-32.png"
-$shortcutPath = Join-Path ([Environment]::GetFolderPath("Startup")) "私人助理.lnk"
+$shortcutPath = Join-Path ([Environment]::GetFolderPath("Startup")) "Nota.lnk"
 $quitTimeoutSeconds = 180
 
 # 先看环境变量，再看 .env，都没有就用默认值。
@@ -65,14 +65,14 @@ $script:quitAt = $null
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $bitmap = [System.Drawing.Bitmap]::FromFile($iconPath)
 $tray.Icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
-$tray.Text = "私人助理"
+$tray.Text = "Nota"
 $tray.Visible = $true
 
 function Stop-Assistant {
 	if ($script:quitAt) { return }
 	$script:quitAt = Get-Date
-	$tray.Text = "私人助理：正在整理记忆"
-	$tray.ShowBalloonTip(3000, "私人助理", "正在整理这段对话的记忆，整理完会自己退出。", [System.Windows.Forms.ToolTipIcon]::Info)
+	$tray.Text = "Nota：正在整理记忆"
+	$tray.ShowBalloonTip(3000, "Nota", "正在整理这段对话的记忆，整理完会自己退出。", [System.Windows.Forms.ToolTipIcon]::Info)
 	try { $process.StandardInput.Close() } catch {}
 }
 
@@ -85,13 +85,13 @@ function Switch-AutoStart {
 		$link.TargetPath = "powershell.exe"
 		$link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`" -AutoStart"
 		$link.WorkingDirectory = $appDir
-		$link.Description = "开机时在托盘里启动私人助理"
+		$link.Description = "开机时在托盘里启动 Nota"
 		$link.Save()
 	}
 }
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$openItem = New-Object System.Windows.Forms.ToolStripMenuItem("打开助理")
+$openItem = New-Object System.Windows.Forms.ToolStripMenuItem("打开 Nota")
 $openItem.add_Click({ Open-Page })
 $autoItem = New-Object System.Windows.Forms.ToolStripMenuItem("开机自动启动")
 $autoItem.Checked = Test-Path $shortcutPath
@@ -127,7 +127,7 @@ $timer.add_Tick({
 	$alreadyRunning = ((Get-Date) - $startedAt).TotalSeconds -lt 15 -and $process.ExitCode -eq 0
 	$tray.Visible = $false
 	if (-not $script:quitAt -and -not $alreadyRunning) {
-		[void][System.Windows.Forms.MessageBox]::Show("助理退出了，原因写在日志里：`n$logPath", "私人助理")
+		[void][System.Windows.Forms.MessageBox]::Show("Nota 退出了，原因写在日志里：`n$logPath", "Nota")
 	}
 	$tray.Dispose()
 	[System.Windows.Forms.Application]::Exit()

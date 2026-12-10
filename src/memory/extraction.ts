@@ -94,7 +94,7 @@ export function createMemoryExtractor(options: ExtractionOptions): ExtractMemori
 	};
 }
 
-/** 整理成“Andy：… / 助理：…”。只留两人说的话，带上的记忆和工具结果不算。少于一问一答就返回空。 */
+/** 整理成“小明：… / 助理：…”。只留两人说的话，带上的记忆和工具结果不算。少于一问一答就返回空。 */
 export function buildTranscript(messages: AgentMessage[], ownerName = "用户"): string {
 	const lines: string[] = [];
 	const speakers = new Set<string>();

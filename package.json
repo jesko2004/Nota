@@ -1,6 +1,8 @@
 {
-	"name": "pa-app",
+	"name": "nota",
 	"version": "0.1.0",
+	"description": "Nota：一个轻量的自托管私人助理，记忆看得见出处、改得回去",
+	"license": "MIT",
 	"private": true,
 	"type": "module",
 	"engines": {

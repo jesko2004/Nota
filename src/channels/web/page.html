@@ -4,70 +4,81 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="color-scheme" content="light dark" />
-		<title>助理</title>
+		<title>Nota</title>
 		<link rel="stylesheet" href="/page.css" />
 		<link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png" />
 		<link rel="apple-touch-icon" href="/icons/icon-180.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
-		<meta name="theme-color" content="#2f6b5e" />
+		<meta name="theme-color" content="#235a4e" />
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
-		<meta name="apple-mobile-web-app-title" content="助理" />
+		<meta name="apple-mobile-web-app-title" content="Nota" />
 	</head>
 	<body>
 		<header class="bar">
-			<h1>助理</h1>
-			<span id="status" class="status" role="status">连接中</span>
+			<div class="bar-identity">
+				<h1>Nota</h1>
+				<span id="status" class="status" role="status">连接中</span>
+			</div>
 			<nav class="commands" aria-label="快捷入口">
 				<button type="button" id="incognito" class="incognito-tag" hidden title="不记模式开着，点一下或发 /incognito 关掉">不记中</button>
-				<button type="button" id="open-ledger" title="记忆账本（也可以发 /about 打开）">记忆</button>
+				<button type="button" id="theme-toggle" class="quiet" aria-label="切换深浅色模式" title="切换深浅色模式（也可以发 /theme）">深色</button>
+				<button type="button" id="open-ledger" aria-expanded="false" aria-controls="ledger" title="展开或收起右侧记忆活页（也可以发 /about）">记忆页</button>
 			</nav>
 		</header>
 
-		<main id="log" class="log" aria-live="polite"></main>
+		<div id="workspace" class="workspace">
+			<div id="chat-pane" class="chat-pane">
+				<main id="log" class="log" aria-live="polite"></main>
 
-		<section id="ledger" class="ledger" aria-label="记忆账本" hidden>
-			<div class="ledger-bar">
-				<h2>记忆账本</h2>
-				<input id="ledger-search" type="search" placeholder="搜索" aria-label="搜索记忆和修改记录" />
-				<button type="button" id="export-ledger" title="把记得的事、出处和修改记录导出成一份文档">导出</button>
-				<button type="button" id="close-ledger">返回对话</button>
+				<form id="login" class="login" hidden>
+					<label for="token">访问口令</label>
+					<input id="token" type="password" autocomplete="current-password" />
+					<button type="submit">进入</button>
+					<p id="login-error" class="login-error" role="alert"></p>
+				</form>
+
+				<p id="incognito-bar" class="incognito-bar" hidden>不记模式：这段对话不进记忆、不存聊天记录，发 /incognito 关掉后会清掉</p>
+
+				<div class="composer-wrap">
+					<div id="slash-menu" class="slash-menu" role="listbox" aria-label="指令列表" hidden></div>
+					<form id="composer" class="composer">
+						<textarea
+							id="input"
+							rows="1"
+							placeholder="说点什么，或输入 / 查看指令"
+							title="Enter 发送，Shift+Enter 换行，/ 查看指令"
+							aria-label="消息"
+							aria-autocomplete="list"
+							aria-controls="slash-menu"
+						></textarea>
+						<button id="stop" type="button" class="stop" hidden>停止</button>
+						<button id="send" type="submit">发送</button>
+					</form>
+				</div>
 			</div>
-			<div class="ledger-tabs" role="tablist">
-				<button type="button" role="tab" data-tab="about"></button>
-				<button type="button" role="tab" data-tab="timeline"></button>
-				<button type="button" role="tab" data-tab="changes"></button>
-				<button type="button" role="tab" data-tab="invalid"></button>
-			</div>
-			<p id="ledger-filter" class="ledger-filter" hidden><span></span><button type="button">看全部</button></p>
-			<p id="ledger-message" class="ledger-message" role="status"></p>
-			<div id="ledger-list" class="ledger-list"></div>
-		</section>
 
-		<form id="login" class="login" hidden>
-			<label for="token">访问口令</label>
-			<input id="token" type="password" autocomplete="current-password" />
-			<button type="submit">进入</button>
-			<p id="login-error" class="login-error" role="alert"></p>
-		</form>
-
-		<p id="incognito-bar" class="incognito-bar" hidden>不记模式：这段对话不进记忆、不存聊天记录，发 /incognito 关掉后会清掉</p>
-
-		<div class="composer-wrap">
-			<div id="slash-menu" class="slash-menu" role="listbox" aria-label="指令列表" hidden></div>
-			<form id="composer" class="composer">
-				<textarea
-					id="input"
-					rows="1"
-					placeholder="说点什么，或输入 / 查看指令"
-					title="Enter 发送，Shift+Enter 换行，/ 查看指令"
-					aria-label="消息"
-					aria-autocomplete="list"
-					aria-controls="slash-menu"
-				></textarea>
-				<button id="stop" type="button" class="stop" hidden>停止</button>
-				<button id="send" type="submit">发送</button>
-			</form>
+			<aside id="ledger" class="ledger" aria-label="记忆活页" hidden>
+				<div class="ledger-bar">
+					<div class="ledger-head-row">
+						<h2>记忆活页</h2>
+						<div class="ledger-head-actions">
+							<button type="button" id="export-ledger" class="quiet" title="把记得的事、出处和修改记录导出成文档">导出</button>
+							<button type="button" id="close-ledger" class="quiet">收起</button>
+						</div>
+					</div>
+					<input id="ledger-search" type="search" placeholder="筛选记忆或输入话题" aria-label="筛选记忆和修改记录" />
+				</div>
+				<div class="ledger-tabs" role="tablist">
+					<button type="button" role="tab" data-tab="about"></button>
+					<button type="button" role="tab" data-tab="timeline"></button>
+					<button type="button" role="tab" data-tab="changes"></button>
+					<button type="button" role="tab" data-tab="invalid"></button>
+				</div>
+				<p id="ledger-filter" class="ledger-filter" hidden><span></span><button type="button" class="quiet">看全部</button></p>
+				<p id="ledger-message" class="ledger-message" role="status"></p>
+				<div id="ledger-list" class="ledger-list"></div>
+			</aside>
 		</div>
 
 		<script src="/page.js"></script>

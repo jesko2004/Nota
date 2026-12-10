@@ -115,7 +115,7 @@ afterEach(async () => {
 test("页面不用口令就能打开，但不含数据，并且带安全响应头", async () => {
 	const response = await fetch(`${base}/`);
 	assert.equal(response.status, 200);
-	assert.match(await response.text(), /<title>助理<\/title>/);
+	assert.match(await response.text(), /<title>Nota<\/title>/);
 	const csp = response.headers.get("content-security-policy") ?? "";
 	assert.match(csp, /default-src 'none'/);
 	assert.match(csp, /frame-ancestors 'none'/);
@@ -356,7 +356,7 @@ test("图标和应用信息不用口令就能取到，安全规则允许本站�
 	const manifest = await fetch(`${base}/manifest.webmanifest`);
 	assert.equal(manifest.status, 200);
 	assert.match(manifest.headers.get("content-type") ?? "", /^application\/manifest\+json/);
-	assert.equal((await manifest.json()).short_name, "助理");
+	assert.equal((await manifest.json()).short_name, "Nota");
 	const icon = await fetch(`${base}/icons/icon-192.png`);
 	assert.equal(icon.status, 200);
 	assert.equal(icon.headers.get("content-type"), "image/png");

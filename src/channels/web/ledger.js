@@ -1,48 +1,94 @@
-// 记忆账本：看记住了什么、每次是怎么改的，可以作废和撤销。
-// 和 page.js 共用 token、log、composer 这些全局变量。内容一律用 textContent 写入。
+// 记忆活页：桌面端常驻在对话右侧（可收起），窄屏切为独立阅读页；
+// 看记住了什么、每次是怎么改的，可以核实、改写、作废和撤销。
+// 和 page.js 共用 token、log、composer、input 这些全局变量。内容一律用 textContent 写入。
 
+const workspace = document.getElementById("workspace");
+const chatPane = document.getElementById("chat-pane");
 const ledgerPanel = document.getElementById("ledger");
 const ledgerList = document.getElementById("ledger-list");
 const ledgerSearch = document.getElementById("ledger-search");
 const ledgerMessage = document.getElementById("ledger-message");
 const ledgerFilter = document.getElementById("ledger-filter");
+const openLedgerButton = document.getElementById("open-ledger");
+const closeLedgerButton = document.getElementById("close-ledger");
 const ledgerTabs = [...document.querySelectorAll("[data-tab]")];
+const desktopSplit = window.matchMedia("(min-width: 980px)");
 
 const TYPE_LABELS = { preference: "偏好", event: "事件", decision: "决定", fact: "事实", person: "人物" };
 const ACTION_LABELS = { added: "新增", invalidated: "作废", edited: "改写", confirmed: "确认" };
 
 let ledgerData = { memories: [], entries: [] };
+let ledgerLoaded = false;
 let ledgerTab = "about";
-// 点了某条记忆的“历史”：只看和它有关的修改。
+// 点了某条记忆的“历史”或对话里的依据：只看和它有关的修改。
 let ledgerFocus = null;
-let composerWasHidden = false;
+let userCollapsedDesktop = false;
 
-async function openLedger() {
-	closeSlashMenu();
-	// 账本已经开着时再点“记忆”只刷新。否则会把“输入框正被账本藏着”当成原样记下，关掉账本后输入框就回不来了。
-	if (ledgerPanel.hidden) composerWasHidden = composer.hidden;
-	log.hidden = true;
-	composer.hidden = true;
-	ledgerPanel.hidden = false;
-	ledgerMessage.textContent = "";
-	ledgerSearch.focus();
-	ledgerSearch.setSelectionRange(ledgerSearch.value.length, ledgerSearch.value.length);
-	await loadLedger();
+function syncWorkspaceLayout() {
+	const open = !ledgerPanel.hidden;
+	workspace.classList.toggle("ledger-collapsed", !open);
+	openLedgerButton.setAttribute("aria-expanded", String(open));
+	if (!open) {
+		chatPane.hidden = false;
+		return;
+	}
+	const split = desktopSplit.matches;
+	chatPane.hidden = !split;
+	closeLedgerButton.textContent = split ? "收起" : "返回对话";
 }
 
-function openLedgerWith(keyword = "") {
+async function openLedger({ focusSearch = true, silent = false } = {}) {
+	if (!desktopSplit.matches) closeSlashMenu();
+	ledgerPanel.hidden = false;
+	userCollapsedDesktop = false;
+	syncWorkspaceLayout();
+	if (!silent) ledgerMessage.textContent = "";
+	if (focusSearch) {
+		ledgerSearch.focus();
+		ledgerSearch.setSelectionRange(ledgerSearch.value.length, ledgerSearch.value.length);
+	}
+	await loadLedger({ silent });
+}
+
+function openLedgerWith(keyword = "", focusSearch = true) {
 	ledgerFocus = null;
 	ledgerTab = "about";
 	ledgerSearch.value = keyword;
-	return openLedger();
+	return openLedger({ focusSearch, silent: false });
+}
+
+function focusMemoryHistory(id, label) {
+	const found = ledgerData.memories.find((item) => item.id === id);
+	ledgerFocus = { id, content: found ? found.content : label.replace(/（[^）]*）$/, "") };
+	ledgerTab = "changes";
+	ledgerSearch.value = "";
+	void openLedger({ focusSearch: false, silent: false });
 }
 
 function closeLedger() {
 	ledgerPanel.hidden = true;
-	log.hidden = false;
-	composer.hidden = composerWasHidden;
+	if (desktopSplit.matches) userCollapsedDesktop = true;
+	syncWorkspaceLayout();
 	scrollToEnd();
 	if (!composer.hidden) input.focus();
+}
+
+function hideLedgerForLogin() {
+	ledgerPanel.hidden = true;
+	syncWorkspaceLayout();
+}
+
+function syncDesktopLedgerOnConnect() {
+	if (desktopSplit.matches && !userCollapsedDesktop) {
+		void openLedger({ focusSearch: false, silent: true });
+		return;
+	}
+	syncWorkspaceLayout();
+}
+
+function refreshLedgerIfOpen() {
+	if (ledgerPanel.hidden || ledgerPanel.querySelector(".ledger-edit")) return;
+	void loadLedger({ silent: true });
 }
 
 // 导出：带着口令取回文档，在页面里存成文件，不经过地址栏。
@@ -61,13 +107,26 @@ async function exportMemoriesFile() {
 	return filename;
 }
 
-async function loadLedger() {
+async function loadLedger({ silent = false } = {}) {
+	if (!ledgerLoaded) {
+		ledgerList.replaceChildren(element("p", "ledger-empty", "正在读取记忆活页……"));
+	} else if (!silent && !ledgerMessage.textContent) {
+		ledgerMessage.textContent = "正在刷新……";
+	}
+	let failed = false;
 	try {
 		const response = await fetch("/ledger", { headers: { Authorization: `Bearer ${token}` } });
 		if (!response.ok) throw new Error(String(response.status));
 		ledgerData = await response.json();
+		ledgerLoaded = true;
+		if (ledgerMessage.textContent === "正在刷新……") ledgerMessage.textContent = "";
 	} catch {
-		ledgerMessage.textContent = "读不到记忆账本，请检查连接。";
+		failed = true;
+		if (!silent) ledgerMessage.textContent = "读不到记忆活页，请检查连接后重试。";
+	}
+	if (failed && !ledgerLoaded) {
+		ledgerList.replaceChildren(element("p", "ledger-empty", "暂时读不到记忆活页，请检查连接后再点一次“记忆页”。"));
+		return;
 	}
 	renderLedger();
 }
@@ -76,10 +135,10 @@ function renderLedger() {
 	const active = ledgerData.memories.filter((memory) => memory.status === "active");
 	const invalid = ledgerData.memories.filter((memory) => memory.status === "invalidated");
 	const counts = { about: active.length, changes: ledgerData.entries.length, invalid: invalid.length };
-	const names = { about: "关于我", timeline: "变化", changes: "修改记录", invalid: "已作废" };
+	const names = { about: "关于我", timeline: "变化", changes: "记录", invalid: "作废" };
 	for (const tab of ledgerTabs) {
 		const name = tab.dataset.tab;
-		tab.textContent = counts[name] === undefined ? names[name] : `${names[name]}（${counts[name]}）`;
+		tab.textContent = counts[name] === undefined ? names[name] : `${names[name]} ${counts[name]}`;
 		tab.setAttribute("aria-selected", String(name === ledgerTab));
 	}
 	// “变化”要另外向助理要数据，搜索框里写的是话题。
@@ -113,20 +172,17 @@ function renderLedger() {
 		renderEntries(entries);
 	}
 	if (ledgerList.childElementCount === 0) {
-		const empty = document.createElement("p");
-		empty.className = "empty";
-		empty.textContent = keyword ? `没有和“${keyword}”有关的` : "这里还是空的";
-		ledgerList.append(empty);
+		ledgerList.append(element("p", "ledger-empty", keyword ? `没有和“${keyword}”有关的` : "这里还是空的"));
 	}
 }
 
-/** “关于我”：一页能读的个人档案。最上面是名字和基本信息，然后是待核实的推断，再按类型列出记得的事。 */
+/** “关于我”：紧凑档案抬头 + 唯一凸显的“待核实”条 + 细线记忆目录。 */
 function renderAbout(memories, keyword) {
 	if (!keyword) ledgerList.append(aboutHead(ledgerData.about ?? { name: "用户", fields: [] }));
 	const review = memories.filter(needsReviewOf);
 	if (review.length > 0) {
 		ledgerList.append(element("h3", "ledger-group", `待核实（${review.length}）`));
-		ledgerList.append(element("p", "ledger-hint", "这些是助理从对话里推断的，没听你亲口说过。对的点“对”，不对的点“不对”就作废。"));
+		ledgerList.append(element("p", "ledger-hint", "助理从对话里推断的，没听你亲口说过。点“对”确认，点“不对”作废。"));
 		for (const memory of review.reverse()) ledgerList.append(memoryCard(memory, true));
 	}
 	renderMemories(
@@ -134,7 +190,7 @@ function renderAbout(memories, keyword) {
 		true,
 	);
 	if (memories.length === 0) {
-		ledgerList.append(element("p", "empty", keyword ? `没有和“${keyword}”有关的` : "还没记住什么。聊聊天，或者直接说“记住……”。"));
+		ledgerList.append(element("p", "ledger-empty", keyword ? `没有和“${keyword}”有关的` : "还没记住什么。聊聊天，或者直接说“记住……”。"));
 	}
 }
 
@@ -142,11 +198,9 @@ function aboutHead(about) {
 	const head = element("div", "about-head");
 	head.append(element("p", "about-name", about.name));
 	if (about.fields.length > 0) {
-		const fields = element("dl", "about-fields");
-		for (const field of about.fields) fields.append(element("dt", "", field.label), element("dd", "", field.value));
-		head.append(fields);
+		const summary = about.fields.map((field) => `${field.label}：${field.value}`).join(" · ");
+		head.append(element("p", "about-summary", summary));
 	}
-	// 出处标记的图例，只在这里说一次。
 	const legend = element("p", "ledger-legend");
 	for (const origin of ["said", "inferred", "confirmed", "external"]) {
 		const item = element("span", "");
@@ -174,23 +228,24 @@ function renderMemories(memories, active) {
 		for (const memory of memories.reverse()) ledgerList.append(memoryCard(memory, false));
 		return;
 	}
-	// 按类型分组，每组里新的在前。
 	for (const type of Object.keys(TYPE_LABELS)) {
 		const items = memories.filter((memory) => memory.type === type).reverse();
 		if (items.length === 0) continue;
-		const heading = document.createElement("h3");
-		heading.className = "ledger-group";
-		heading.textContent = `${TYPE_LABELS[type]}（${items.length}）`;
-		ledgerList.append(heading);
+		ledgerList.append(element("h3", "ledger-group", `${TYPE_LABELS[type]}（${items.length}）`));
 		for (const memory of items) ledgerList.append(memoryCard(memory, true));
 	}
 }
 
 function memoryCard(memory, active) {
-	const card = element("div", "ledger-item");
+	const pending = needsReviewOf(memory);
+	const card = element("div", pending ? "ledger-item review-card" : "ledger-item");
+	const headline = element("div", "ledger-headline");
+	const shownOrigin = shownOriginOf(memory);
+	if (shownOrigin) headline.append(originMark(shownOrigin));
 	const content = element("p", "ledger-content", active ? displayContent(memory.content) : memory.content);
-	card.append(content);
-	// 生效的按类型分了组，组名已经写了类型；已作废的没分组，才写出来。编号对人没用，不显示。
+	headline.append(content);
+	card.append(headline);
+
 	const meta = active ? [] : [TYPE_LABELS[memory.type] ?? memory.type];
 	const learned = dateOf(memory.source);
 	if (learned) meta.push(`${learned}记`);
@@ -198,8 +253,7 @@ function memoryCard(memory, active) {
 		meta.push(memory.quote ? `亲口说：“${memory.quote}”` : memory.source.startsWith("“关于我”页") ? "你在这里改的" : "亲口说");
 	else if (memory.origin === "external") meta.push(`来自网页${hostOf(memory.originUrl)}${memory.quote ? `：“${memory.quote}”` : ""}`);
 	else if (memory.origin === "inferred")
-		meta.push(memory.confirmedAt ? `助理推断，你 ${dateOf(memory.confirmedAt) || memory.confirmedAt}确认过` : "助理推断，待核实");
-	// 早期的记忆没有出处，只能说那段对话读没读过网页。
+		meta.push(memory.confirmedAt ? `推断，你 ${dateOf(memory.confirmedAt) || memory.confirmedAt}确认过` : "助理推断，待核实");
 	else if (memory.source.includes("读过外部内容")) meta.push("那段对话读过网页等外部内容");
 	if (!active) {
 		if (memory.invalidatedAt) meta.push(`${dateOf(memory.invalidatedAt) || memory.invalidatedAt}作废`);
@@ -209,20 +263,21 @@ function memoryCard(memory, active) {
 			meta.push(by ? `由“${by.content}”取代` : `由 ${memory.replacedBy} 取代`);
 		}
 	}
-	card.append(metaLine(meta, shownOriginOf(memory)));
+	if (meta.length > 0) card.append(element("p", "ledger-meta", meta.join(" · ")));
 
 	const actions = element("div", "ledger-actions");
-	if (needsReviewOf(memory)) {
+	if (pending) {
 		actions.append(
 			button("对", () => runAction("/memory/review", { id: memory.id, correct: true }), "approve"),
-			button("不对", () =>
-				confirmInline(actions, "这条作废？以后可以在修改记录里撤销。", () =>
-					runAction("/memory/review", { id: memory.id, correct: false }),
-				),
+			button(
+				"不对",
+				() =>
+					confirmInline(actions, "这条作废？以后可以在记录里撤销。", () => runAction("/memory/review", { id: memory.id, correct: false })),
+				"secondary-action",
 			),
 		);
 	}
-	if (active) actions.append(button("改", () => startEdit(content, actions, memory)));
+	if (active) actions.append(button("改", () => startEdit(headline, actions, memory)));
 	actions.append(
 		button("历史", () => {
 			ledgerFocus = { id: memory.id, content: memory.content };
@@ -232,10 +287,12 @@ function memoryCard(memory, active) {
 			renderLedger();
 		}),
 	);
-	if (active) {
+	if (active && !pending) {
 		actions.append(
-			button("作废", () =>
-				confirmInline(actions, "作废这条记忆？以后可以在修改记录里撤销。", () => runAction("/ledger/forget", { id: memory.id })),
+			button(
+				"作废",
+				() => confirmInline(actions, "作废这条记忆？以后可以在记录里撤销。", () => runAction("/ledger/forget", { id: memory.id })),
+				"danger-action",
 			),
 		);
 	}
@@ -250,7 +307,6 @@ function renderEntries(entries) {
 		if (entry.reverted) meta.push("已撤销");
 		card.append(element("p", "ledger-meta", meta.join(" · ")));
 		card.append(element("p", "ledger-content", entry.title));
-		// 一次改了好几条（比如整段对话的提炼），把每一条列出来；只改一条时标题已经说清楚了。
 		if (entry.items.length > 1 || (entry.items.length === 1 && !entry.title.includes(entry.items[0].content))) {
 			const list = element("ul", "ledger-details");
 			for (const item of entry.items) {
@@ -275,6 +331,7 @@ let timelineRequest = 0;
 
 async function loadTimeline(topic) {
 	const mine = ++timelineRequest;
+	ledgerList.replaceChildren(element("p", "ledger-empty", "正在整理偏好变化……"));
 	let data;
 	try {
 		const response = await fetch(`/timeline?topic=${encodeURIComponent(topic)}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -286,32 +343,32 @@ async function loadTimeline(topic) {
 	if (mine !== timelineRequest || ledgerTab !== "timeline") return;
 	ledgerList.replaceChildren();
 	if (!data) {
-		ledgerList.append(element("p", "empty", "读不到变化记录，请检查连接。"));
+		ledgerList.append(element("p", "ledger-empty", "读不到变化记录，请检查连接后重试。"));
 		return;
 	}
 	if (topic) {
 		if (data.events.length === 0) {
-			ledgerList.append(element("p", "empty", `没有和“${topic}”有关的记忆`));
+			ledgerList.append(element("p", "ledger-empty", `没有和“${topic}”有关的记忆`));
 			return;
 		}
-		const card = element("div", "ledger-item");
-		card.append(element("p", "ledger-group", `“${topic}”从早到晚`), timelineList(data.events));
-		ledgerList.append(card);
+		const group = element("div", "timeline-group");
+		group.append(element("p", "timeline-title", `“${topic}”从早到晚`), timelineList(data.events));
+		ledgerList.append(group);
 		return;
 	}
-	ledgerList.append(element("p", "ledger-hint", "在上面的搜索框输入一个话题，比如“茶”，看它从早到晚是怎么变的。"));
+	ledgerList.append(element("p", "ledger-hint", "在上方搜索框输入话题（如“茶”），看它从早到晚的变化。"));
 	if (data.groups.length === 0) {
-		ledgerList.append(element("p", "empty", "还没有哪条偏好变过"));
+		ledgerList.append(element("p", "ledger-empty", "还没有哪条偏好变过"));
 		return;
 	}
 	for (const group of data.groups) {
-		const card = element("div", "ledger-item");
-		card.append(element("p", "ledger-content", `现在：${group.title}`), timelineList(group.events));
-		ledgerList.append(card);
+		const block = element("div", "timeline-group");
+		block.append(element("p", "timeline-title", `现在：${group.title}`), timelineList(group.events));
+		ledgerList.append(block);
 	}
 }
 
-/** 竖着的时间线：每一步写时间、记下还是作废、内容，以及出处或原因。 */
+/** 竖着的时间线：直接印在活页纸面上。 */
 function timelineList(events) {
 	const list = element("ol", "timeline");
 	for (const event of events) {
@@ -343,7 +400,7 @@ function whenOf(text) {
 }
 
 /** 就地改一条记忆：文字变成输入框，按钮换成“保存 / 取消”。保存后旧的作废，记下新的。 */
-function startEdit(content, actions, memory) {
+function startEdit(headline, actions, memory) {
 	const field = element("textarea", "ledger-edit");
 	field.value = memory.content;
 	field.rows = 2;
@@ -351,7 +408,7 @@ function startEdit(content, actions, memory) {
 	field.setAttribute("aria-label", "改成");
 	const originalActions = [...actions.childNodes];
 	const cancel = () => {
-		field.replaceWith(content);
+		field.replaceWith(headline);
 		actions.replaceChildren(...originalActions);
 	};
 	const save = () => {
@@ -365,13 +422,17 @@ function startEdit(content, actions, memory) {
 			event.preventDefault();
 			save();
 		}
-		if (event.key === "Escape") cancel();
+		if (event.key === "Escape") {
+			event.preventDefault();
+			event.stopPropagation();
+			cancel();
+		}
 	});
-	content.replaceWith(field);
+	headline.replaceWith(field);
 	actions.replaceChildren(
-		element("span", "ledger-question", "改好后保存，旧的会作废，可以撤销"),
+		element("span", "ledger-question", "保存后旧的作废，可撤销"),
 		button("保存", save, "approve"),
-		button("取消", cancel),
+		button("取消", cancel, "secondary-action"),
 	);
 	field.focus();
 	field.setSelectionRange(field.value.length, field.value.length);
@@ -391,7 +452,7 @@ function confirmInline(actions, question, onYes) {
 			},
 			"approve",
 		),
-		button("取消", restore),
+		button("取消", restore, "secondary-action"),
 	);
 }
 
@@ -404,7 +465,7 @@ async function runAction(path, body) {
 	} catch {
 		ledgerMessage.textContent = "没发出去，请检查连接。";
 	}
-	await loadLedger();
+	await loadLedger({ silent: true });
 }
 
 function touches(entry, focus) {
@@ -461,10 +522,14 @@ function button(label, onClick, className) {
 	return node;
 }
 
-document.getElementById("open-ledger").addEventListener("click", () => {
-	void openLedgerWith("");
+openLedgerButton.addEventListener("click", () => {
+	if (desktopSplit.matches && !ledgerPanel.hidden) {
+		closeLedger();
+		return;
+	}
+	void openLedgerWith("", true);
 });
-document.getElementById("close-ledger").addEventListener("click", closeLedger);
+closeLedgerButton.addEventListener("click", closeLedger);
 document.getElementById("export-ledger").addEventListener("click", async () => {
 	ledgerMessage.textContent = "";
 	try {
@@ -487,6 +552,23 @@ for (const tab of ledgerTabs) {
 		renderLedger();
 	});
 }
+desktopSplit.addEventListener("change", syncWorkspaceLayout);
+syncWorkspaceLayout();
+
+// 供 page.js 调用的活页接口。
+window.ledgerView = {
+	openWith: openLedgerWith,
+	focusHistory: focusMemoryHistory,
+	hideForLogin: hideLedgerForLogin,
+	syncDesktopOnConnect: syncDesktopLedgerOnConnect,
+	refreshIfOpen: refreshLedgerIfOpen,
+	exportFile: exportMemoriesFile,
+	close: closeLedger,
+	isDesktopSplit: () => desktopSplit.matches,
+	isChatVisible: () => !chatPane.hidden,
+	isOpen: () => !ledgerPanel.hidden,
+	contains: (node) => ledgerPanel.contains(node),
+};
 
 /** 推断的记忆分成“待核实”和“你确认过”，标记不一样。 */
 function shownOriginOf(memory) {

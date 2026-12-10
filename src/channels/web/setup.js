@@ -1,5 +1,13 @@
 // 设置页：选模型、填 key 和名字。设置好后助理启动，页面换成聊天页。
 const TOKEN_KEY = "assistant-token";
+const THEME_KEY = "assistant-theme";
+
+try {
+	const savedTheme = localStorage.getItem(THEME_KEY);
+	if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme;
+} catch {
+	// 隐私模式下读不到，跟随系统主题。
+}
 
 const login = document.getElementById("login");
 const tokenInput = document.getElementById("token");

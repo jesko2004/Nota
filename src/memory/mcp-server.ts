@@ -213,7 +213,7 @@ export function createMemoryMcpServer(options: MemoryMcpOptions) {
 				return result(request.id, {
 					protocolVersion: PROTOCOL_VERSIONS.includes(wanted) ? wanted : PROTOCOL_VERSIONS[0],
 					capabilities: { tools: { listChanged: false } },
-					serverInfo: { name: "assistant-memory", title: "私人助理的记忆", version: options.version },
+					serverInfo: { name: "assistant-memory", title: "Nota 记忆库", version: options.version },
 					instructions: INSTRUCTIONS,
 				});
 			}

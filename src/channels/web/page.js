@@ -1,10 +1,12 @@
 // 聊天页面。模型的回答一律当文字处理，绝不当 HTML，也不生成链接和图片。
 const TOKEN_KEY = "assistant-token";
+const THEME_KEY = "assistant-theme";
 
 const log = document.getElementById("log");
 const statusLine = document.getElementById("status");
 const stopButton = document.getElementById("stop");
 const incognitoButton = document.getElementById("incognito");
+const themeToggle = document.getElementById("theme-toggle");
 const incognitoBar = document.getElementById("incognito-bar");
 const composer = document.getElementById("composer");
 const slashMenu = document.getElementById("slash-menu");
@@ -26,6 +28,7 @@ const COMMANDS = [
 	{ name: "/incognito", hint: "[on|off]", desc: "开关不记模式，这段对话不进记忆、关掉就清掉", keywords: "不记 隐私 无痕 悄悄话 incognito" },
 	{ name: "/new", hint: "", desc: "整理当前对话的记忆，开始新对话", keywords: "新对话 清空 重开 整理 new" },
 	{ name: "/export", hint: "", desc: "把记得的事、出处和修改记录导出成文档", keywords: "导出 下载 备份 文档 export" },
+	{ name: "/theme", hint: "", desc: "切换浅色或深色界面", keywords: "主题 深色 浅色 暗色 亮色 夜间 theme dark light" },
 	{ name: "/stop", hint: "", desc: "立即打断正在写的回答（也可按 Esc）", keywords: "停止 打断 取消 stop" },
 	{ name: "/status", hint: "", desc: "看运行状况、模型和花费", keywords: "状态 花费 费用 模型 预算 status cost" },
 	{ name: "/help", hint: "", desc: "列出全部指令说明", keywords: "帮助 指令 命令 help" },
@@ -138,25 +141,36 @@ function renderFooter(parent, footer) {
 	for (const citation of footer.citations) {
 		const item = document.createElement("span");
 		item.className = "citation";
-		const label = document.createElement("span");
-		label.textContent = citation.label;
-		if (citation.origin) item.append(originMark(citation.origin));
-		item.append(label);
 		if (citation.memoryId) {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = "作废";
-			button.title = "这条记忆不对或过时了，把它作废。会先问你，也可以用“撤销”恢复。";
-			button.addEventListener("click", () => {
+			const link = document.createElement("button");
+			link.type = "button";
+			link.className = "citation-link";
+			link.title = "在记忆活页里看这条的修改记录";
+			if (citation.origin) link.append(originMark(citation.origin));
+			link.append(citation.label);
+			link.addEventListener("click", () => window.ledgerView?.focusHistory(citation.memoryId, citation.label));
+			item.append(link);
+
+			const forget = document.createElement("button");
+			forget.type = "button";
+			forget.className = "citation-forget";
+			forget.textContent = "作废";
+			forget.title = "这条记忆不对或过时了，把它作废。会先问你，也可以在记忆活页里撤销。";
+			forget.addEventListener("click", () => {
 				// 问题答完才能再点，免得连点时问好几次。
-				button.disabled = true;
-				waitingForgetButtons.add(button);
+				forget.disabled = true;
+				waitingForgetButtons.add(forget);
 				api("/forget", { id: citation.memoryId }).catch(() => {
 					addNotice("没发出去，请检查连接。");
-					button.disabled = false;
+					forget.disabled = false;
 				});
 			});
-			item.append(button);
+			item.append(forget);
+		} else {
+			if (citation.origin) item.append(originMark(citation.origin));
+			const label = document.createElement("span");
+			label.textContent = citation.label;
+			item.append(label);
 		}
 		box.append(item);
 	}
@@ -330,24 +344,49 @@ function renderSnapshot(snapshot) {
 	if (log.childElementCount === 0) showEmpty();
 }
 
-// 第一次打开时给几句示范，点一下就发，一上来就能碰到“记得你、说得清出处”。
-const STARTERS = ["记住：我不吃香菜", "你都记得我哪些事？", "我的口味是怎么变的？"];
+// 空白页：编辑式开篇和三条细线引导，不再用“可以这样开始”的模板胶囊。
+const STARTERS = [
+	{ tag: "记一条习惯", text: "记住：我不吃香菜", kind: "send" },
+	{ tag: "核对记忆", text: "你现在都记得我哪些事？", kind: "send" },
+	{ tag: "快捷指令", text: "输入 / 打开全部指令菜单", kind: "slash" },
+];
 
 function showEmpty() {
 	const empty = document.createElement("div");
 	empty.className = "empty";
-	const hint = document.createElement("p");
-	hint.textContent = "可以这样开始";
+	const title = document.createElement("p");
+	title.className = "empty-title";
+	title.textContent = "开始一段新对话";
+	const lead = document.createElement("p");
+	lead.className = "empty-lead";
+	lead.textContent = "聊到的习惯、偏好和决定会整理到右侧记忆活页；每条标明出处，记错了随时可改可撤。";
 	const starters = document.createElement("div");
 	starters.className = "starters";
-	for (const text of STARTERS) {
-		const button = document.createElement("button");
-		button.type = "button";
-		button.textContent = text;
-		button.addEventListener("click", () => sendText(text));
-		starters.append(button);
+	for (const item of STARTERS) {
+		const row = document.createElement("button");
+		row.type = "button";
+		row.className = "starter-row";
+		const tag = document.createElement("span");
+		tag.className = "starter-tag";
+		tag.textContent = item.tag;
+		const text = document.createElement("span");
+		text.className = "starter-text";
+		text.textContent = item.text;
+		row.append(tag, text);
+		row.addEventListener("click", () => {
+			if (item.kind === "slash") {
+				input.value = "/";
+				input.focus();
+				resizeInput();
+				updateSlashMenu();
+				return;
+			}
+			void sendText(item.text);
+			input.focus();
+		});
+		starters.append(row);
 	}
-	empty.append(hint, starters);
+	empty.append(title, lead, starters);
 	log.append(empty);
 }
 
@@ -382,9 +421,11 @@ function handleEvent(event) {
 			break;
 		case "reply-end":
 			endReply(event.footer);
+			window.ledgerView?.refreshIfOpen();
 			break;
 		case "notice":
 			addNotice(event.text);
+			window.ledgerView?.refreshIfOpen();
 			break;
 		case "confirm":
 			addConfirm(event);
@@ -441,6 +482,7 @@ function showLogin(message) {
 	forgetToken();
 	connected = false;
 	closeSlashMenu();
+	window.ledgerView?.hideForLogin();
 	setStatus("需要口令", true);
 	composer.hidden = true;
 	login.hidden = false;
@@ -451,8 +493,62 @@ function showLogin(message) {
 function showChat() {
 	login.hidden = true;
 	composer.hidden = false;
+	window.ledgerView?.syncDesktopOnConnect();
 	input.focus();
 }
+
+// ---- 主题切换 ----
+
+const darkMedia = window.matchMedia?.("(prefers-color-scheme: dark)");
+
+function readSavedTheme() {
+	try {
+		const value = localStorage.getItem(THEME_KEY);
+		return value === "light" || value === "dark" ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+function currentTheme() {
+	const explicit = document.documentElement.dataset.theme;
+	if (explicit === "light" || explicit === "dark") return explicit;
+	return darkMedia?.matches ? "dark" : "light";
+}
+
+function syncThemeButton() {
+	if (!themeToggle) return;
+	const dark = currentTheme() === "dark";
+	themeToggle.textContent = dark ? "浅色" : "深色";
+	themeToggle.setAttribute("aria-pressed", String(dark));
+}
+
+function applyTheme(theme, persist = true) {
+	document.documentElement.dataset.theme = theme;
+	if (persist) {
+		try {
+			localStorage.setItem(THEME_KEY, theme);
+		} catch {
+			// 隐私模式下存不了，这次打开照常生效。
+		}
+	}
+	syncThemeButton();
+}
+
+function toggleTheme(explicit) {
+	const next = explicit ?? (currentTheme() === "dark" ? "light" : "dark");
+	applyTheme(next, true);
+	return next;
+}
+
+const initialTheme = readSavedTheme();
+if (initialTheme) document.documentElement.dataset.theme = initialTheme;
+syncThemeButton();
+darkMedia?.addEventListener?.("change", syncThemeButton);
+themeToggle?.addEventListener("click", () => {
+	toggleTheme();
+	if (!composer.hidden) input.focus();
+});
 
 // ---- 输入、指令菜单与键盘流 ----
 
@@ -463,8 +559,12 @@ async function sendText(text) {
 }
 
 function resizeInput() {
+	if (!input.value) {
+		input.style.height = "";
+		return;
+	}
 	input.style.height = "auto";
-	input.style.height = `${input.scrollHeight + 2}px`;
+	input.style.height = `${Math.max(44, input.scrollHeight + 2)}px`;
 }
 
 function closeSlashMenu() {
@@ -623,14 +723,26 @@ composer.addEventListener("submit", async (event) => {
 	// 网页本地指令：直接打开账本或导出文档，不用走对话接口。
 	if (text === "/about" || text.startsWith("/about ") || text === "/ledger" || text.startsWith("/ledger ")) {
 		const keyword = text.replace(/^\/(?:about|ledger)\s*/, "").trim();
-		void openLedgerWith(keyword);
+		void window.ledgerView?.openWith(keyword);
 		return;
 	}
 	if (text === "/export") {
-		void exportMemoriesFile().then(
+		void window.ledgerView?.exportFile().then(
 			(name) => addNotice(`已导出 ${name}，在浏览器的下载里。`),
 			() => addNotice("导出没成功，请检查连接。"),
 		);
+		return;
+	}
+	if (text === "/theme" || text.startsWith("/theme ")) {
+		const arg = text.slice("/theme".length).trim().toLowerCase();
+		const target =
+			arg === "dark" || arg === "深色" || arg === "暗色"
+				? "dark"
+				: arg === "light" || arg === "浅色" || arg === "亮色"
+					? "light"
+					: undefined;
+		const next = toggleTheme(target);
+		addNotice(`已切换到${next === "dark" ? "深色" : "浅色"}界面。`);
 		return;
 	}
 
@@ -719,7 +831,7 @@ input.addEventListener("input", () => {
 	updateSlashMenu();
 });
 
-// 全局快捷键：Esc 依次关闭指令菜单、关账本、打断回答或收起确认；聊天页按 / 直接进指令输入。
+// 全局快捷键：Esc 依次关闭指令菜单、退回输入框或关窄屏账本、打断回答或收起确认；聊天页按 / 直接进指令输入。
 document.addEventListener("keydown", (event) => {
 	if (event.isComposing || event.keyCode === 229) return;
 	if (event.key === "Escape") {
@@ -729,11 +841,18 @@ document.addEventListener("keydown", (event) => {
 			closeSlashMenu();
 			return;
 		}
-		if (!ledgerPanel.hidden) {
+		if (window.ledgerView?.isOpen()) {
 			if (document.activeElement?.classList.contains("ledger-edit")) return;
-			event.preventDefault();
-			closeLedger();
-			return;
+			if (!window.ledgerView.isDesktopSplit()) {
+				event.preventDefault();
+				window.ledgerView.close();
+				return;
+			}
+			if (window.ledgerView.contains(document.activeElement)) {
+				event.preventDefault();
+				input.focus();
+				return;
+			}
 		}
 		if (!stopButton.hidden || confirmCards.size > 0) {
 			event.preventDefault();
@@ -747,7 +866,7 @@ document.addEventListener("keydown", (event) => {
 		!event.metaKey &&
 		!event.altKey &&
 		login.hidden &&
-		ledgerPanel.hidden &&
+		(window.ledgerView?.isChatVisible() ?? true) &&
 		document.activeElement !== input &&
 		!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "")
 	) {

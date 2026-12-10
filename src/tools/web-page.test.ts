@@ -51,7 +51,7 @@ test("内网、本机、Tailscale 和云厂商元数据地址都不算公网", (
 	]) {
 		assert.equal(isPublicAddress(address), false, address);
 	}
-	for (const address of ["8.8.8.8", "43.129.253.36", "2606:4700::1111"]) {
+	for (const address of ["8.8.8.8", "1.1.1.1", "2606:4700::1111"]) {
 		assert.equal(isPublicAddress(address), true, address);
 	}
 });
