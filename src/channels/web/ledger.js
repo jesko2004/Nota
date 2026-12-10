@@ -18,13 +18,23 @@ let ledgerFocus = null;
 let composerWasHidden = false;
 
 async function openLedger() {
+	closeSlashMenu();
 	// 账本已经开着时再点“记忆”只刷新。否则会把“输入框正被账本藏着”当成原样记下，关掉账本后输入框就回不来了。
 	if (ledgerPanel.hidden) composerWasHidden = composer.hidden;
 	log.hidden = true;
 	composer.hidden = true;
 	ledgerPanel.hidden = false;
 	ledgerMessage.textContent = "";
+	ledgerSearch.focus();
+	ledgerSearch.setSelectionRange(ledgerSearch.value.length, ledgerSearch.value.length);
 	await loadLedger();
+}
+
+function openLedgerWith(keyword = "") {
+	ledgerFocus = null;
+	ledgerTab = "about";
+	ledgerSearch.value = keyword;
+	return openLedger();
 }
 
 function closeLedger() {
@@ -32,6 +42,23 @@ function closeLedger() {
 	log.hidden = false;
 	composer.hidden = composerWasHidden;
 	scrollToEnd();
+	if (!composer.hidden) input.focus();
+}
+
+// 导出：带着口令取回文档，在页面里存成文件，不经过地址栏。
+async function exportMemoriesFile() {
+	const response = await fetch("/export", { headers: { Authorization: `Bearer ${token}` } });
+	if (!response.ok) throw new Error(String(response.status));
+	const blob = new Blob([await response.text()], { type: "text/markdown;charset=utf-8" });
+	const filename = `记忆导出-${new Date().toLocaleDateString("sv")}.md`;
+	const link = element("a", "");
+	link.href = URL.createObjectURL(blob);
+	link.download = filename;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+	return filename;
 }
 
 async function loadLedger() {
@@ -435,37 +462,18 @@ function button(label, onClick, className) {
 }
 
 document.getElementById("open-ledger").addEventListener("click", () => {
-	ledgerFocus = null;
-	ledgerTab = "about";
-	ledgerSearch.value = "";
-	void openLedger();
+	void openLedgerWith("");
 });
 document.getElementById("close-ledger").addEventListener("click", closeLedger);
-// 导出：带着口令取回文档，在页面里存成文件，不经过地址栏。
 document.getElementById("export-ledger").addEventListener("click", async () => {
 	ledgerMessage.textContent = "";
 	try {
-		const response = await fetch("/export", { headers: { Authorization: `Bearer ${token}` } });
-		if (!response.ok) throw new Error(String(response.status));
-		const blob = new Blob([await response.text()], { type: "text/markdown;charset=utf-8" });
-		const link = element("a", "");
-		link.href = URL.createObjectURL(blob);
-		link.download = `记忆导出-${new Date().toLocaleDateString("sv")}.md`;
-		document.body.append(link);
-		link.click();
-		link.remove();
-		setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-		ledgerMessage.textContent = `已导出 ${link.download}，在浏览器的下载里。`;
+		const filename = await exportMemoriesFile();
+		ledgerMessage.textContent = `已导出 ${filename}，在浏览器的下载里。`;
 	} catch {
 		ledgerMessage.textContent = "导出没成功，请检查连接。";
 	}
 });
-// 账本开着时点“新对话”“撤回回答”这类按钮：先回到对话，才看得到结果。
-for (const commandButton of document.querySelectorAll("[data-command]")) {
-	commandButton.addEventListener("click", () => {
-		if (!ledgerPanel.hidden) closeLedger();
-	});
-}
 ledgerFilter.querySelector("button").addEventListener("click", () => {
 	ledgerFocus = null;
 	renderLedger();

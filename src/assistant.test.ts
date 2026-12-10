@@ -910,3 +910,24 @@ test("推断的“对不对”没回答就去做别的：不当成“不对”�
 	assert.equal(app.asked.length, 2);
 	assert.ok((await memories.read())[0].confirmedAt);
 });
+
+test("/incognito 和 /stop 指令：可以纯靠指令开关不记模式，没在回答时 /stop 会说明", async () => {
+	await start();
+	assert.equal(assistant.isIncognito(), false);
+
+	await assistant.handleMessage("/incognito", app);
+	assert.equal(assistant.isIncognito(), true);
+	await assistant.handleMessage("/incognito on", app);
+	assert.equal(app.sent.at(-1), "不记模式已经开着。");
+
+	await assistant.handleMessage("/incognito off", app);
+	assert.equal(assistant.isIncognito(), false);
+	await assistant.handleMessage("/incognito off", app);
+	assert.equal(app.sent.at(-1), "不记模式本来就没开。");
+
+	await assistant.handleMessage("/incognito maybe", app);
+	assert.match(app.sent.at(-1) ?? "", /用法：\/incognito/);
+
+	await assistant.handleMessage("/stop", app);
+	assert.equal(app.sent.at(-1), "现在没有正在写的回答。");
+});

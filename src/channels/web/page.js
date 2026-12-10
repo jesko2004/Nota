@@ -7,20 +7,48 @@ const stopButton = document.getElementById("stop");
 const incognitoButton = document.getElementById("incognito");
 const incognitoBar = document.getElementById("incognito-bar");
 const composer = document.getElementById("composer");
+const slashMenu = document.getElementById("slash-menu");
 const input = document.getElementById("input");
 const sendButton = document.getElementById("send");
 const login = document.getElementById("login");
 const tokenInput = document.getElementById("token");
 const loginError = document.getElementById("login-error");
 
+const DEFAULT_PLACEHOLDER = "说点什么，或输入 / 查看指令";
+const HISTORY_MAX = 50;
+
+// 网页里支持的所有 / 指令，顺序和 /help 保持一致。支持按英文名或中文关键词过滤。
+const COMMANDS = [
+	{ name: "/memory", hint: "[关键词]", desc: "看记住了什么；带关键词连修改记录一起看", keywords: "记忆 查 搜索 历史 memory" },
+	{ name: "/back", hint: "[更正内容]", desc: "撤回上一条回答，这一轮的记忆变化也一起撤销", keywords: "撤回 退回 重说 错了 back" },
+	{ name: "/undo", hint: "", desc: "撤销最近一次记忆变化，对话不变", keywords: "撤销 还原 恢复 undo" },
+	{ name: "/about", hint: "[关键词]", desc: "打开“关于我”和记忆账本，带关键词直接筛选", keywords: "关于我 账本 档案 记忆 about ledger" },
+	{ name: "/incognito", hint: "[on|off]", desc: "开关不记模式，这段对话不进记忆、关掉就清掉", keywords: "不记 隐私 无痕 悄悄话 incognito" },
+	{ name: "/new", hint: "", desc: "整理当前对话的记忆，开始新对话", keywords: "新对话 清空 重开 整理 new" },
+	{ name: "/export", hint: "", desc: "把记得的事、出处和修改记录导出成文档", keywords: "导出 下载 备份 文档 export" },
+	{ name: "/stop", hint: "", desc: "立即打断正在写的回答（也可按 Esc）", keywords: "停止 打断 取消 stop" },
+	{ name: "/status", hint: "", desc: "看运行状况、模型和花费", keywords: "状态 花费 费用 模型 预算 status cost" },
+	{ name: "/help", hint: "", desc: "列出全部指令说明", keywords: "帮助 指令 命令 help" },
+];
+
 let token = readToken();
 let replyBubble = null;
 let replyText = "";
 let busy = false;
 let connected = false;
+let incognitoOn = false;
 let generation = 0;
 const confirmCards = new Map();
 const waitingForgetButtons = new Set();
+
+const sentHistory = [];
+let historyCursor = -1;
+let historyDraft = "";
+let slashMatches = [];
+let slashIndex = 0;
+let slashDismissedFor = null;
+// 某些浏览器/输入法环境在 keydown 阻止 Enter 后仍可能补发 insertLineBreak，顺手拦掉避免残留空行。
+let suppressLineBreak = false;
 
 // 页面已经开着时再点启动链接，只有 # 后面变了，页面不会重新加载。
 window.addEventListener("hashchange", () => {
@@ -268,7 +296,9 @@ function closeConfirm(id) {
 /** 有问题在等回答时，输入框里提示可以直接打字回答，全程用键盘就行。 */
 function refreshHint() {
 	const [waiting] = confirmCards.values();
-	input.placeholder = waiting ? `打“${waiting.dataset.approve}”或“${waiting.dataset.reject}”回答上面的问题，也可以接着说别的` : "说点什么";
+	input.placeholder = waiting
+		? `打“${waiting.dataset.approve}”或“${waiting.dataset.reject}”回答上面的问题，也可以接着说别的`
+		: DEFAULT_PLACEHOLDER;
 }
 
 function setStatus(text, bad = false) {
@@ -322,7 +352,8 @@ function showEmpty() {
 }
 
 function setIncognito(on) {
-	incognitoButton.setAttribute("aria-pressed", String(on));
+	incognitoOn = on;
+	incognitoButton.hidden = !on;
 	incognitoButton.disabled = false;
 	incognitoBar.hidden = !on;
 	document.body.classList.toggle("incognito", on);
@@ -409,6 +440,7 @@ async function connect() {
 function showLogin(message) {
 	forgetToken();
 	connected = false;
+	closeSlashMenu();
 	setStatus("需要口令", true);
 	composer.hidden = true;
 	login.hidden = false;
@@ -422,7 +454,7 @@ function showChat() {
 	input.focus();
 }
 
-// ---- 输入 ----
+// ---- 输入、指令菜单与键盘流 ----
 
 async function sendText(text) {
 	const response = await api("/message", { text }).catch(() => null);
@@ -435,50 +467,305 @@ function resizeInput() {
 	input.style.height = `${input.scrollHeight + 2}px`;
 }
 
-composer.addEventListener("submit", async (event) => {
-	event.preventDefault();
-	const text = input.value.trim();
-	if (!text) return;
-	sendButton.disabled = true;
-	const sent = await sendText(text);
-	sendButton.disabled = false;
-	if (sent) {
-		input.value = "";
+function closeSlashMenu() {
+	slashMatches = [];
+	slashIndex = 0;
+	slashMenu.hidden = true;
+	slashMenu.replaceChildren();
+}
+
+function renderSlashMenu() {
+	slashMenu.replaceChildren();
+	for (const [index, command] of slashMatches.entries()) {
+		const row = document.createElement("button");
+		row.type = "button";
+		row.className = "slash-item";
+		row.setAttribute("role", "option");
+		row.setAttribute("aria-selected", String(index === slashIndex));
+		const name = document.createElement("span");
+		name.className = "slash-cmd";
+		name.textContent = command.name;
+		if (command.hint) {
+			const hint = document.createElement("span");
+			hint.className = "slash-hint";
+			hint.textContent = command.hint;
+			name.append(hint);
+		}
+		const desc = document.createElement("span");
+		desc.className = "slash-desc";
+		desc.textContent = command.desc;
+		row.append(name, desc);
+		// mousedown 阻止失焦，免得输入框丢掉光标；点一下直接执行。
+		row.addEventListener("mousedown", (event) => {
+			event.preventDefault();
+			applySlashCommand(command, true);
+		});
+		slashMenu.append(row);
+	}
+	slashMenu.hidden = slashMatches.length === 0;
+	slashMenu.children[slashIndex]?.scrollIntoView({ block: "nearest" });
+}
+
+function updateSlashMenu() {
+	const value = input.value;
+	if (!value.startsWith("/") || /\s/.test(value) || value === slashDismissedFor) {
+		closeSlashMenu();
+		return;
+	}
+	const query = value.slice(1).toLowerCase();
+	slashMatches = query
+		? COMMANDS.filter(
+				(command) =>
+					command.name.slice(1).includes(query) ||
+					command.desc.toLowerCase().includes(query) ||
+					command.keywords.toLowerCase().includes(query),
+			)
+		: [...COMMANDS];
+	if (slashMatches.length === 0) {
+		closeSlashMenu();
+		return;
+	}
+	if (slashIndex >= slashMatches.length) slashIndex = 0;
+	renderSlashMenu();
+}
+
+function moveSlashSelection(delta) {
+	if (slashMatches.length === 0) return;
+	slashIndex = (slashIndex + delta + slashMatches.length) % slashMatches.length;
+	renderSlashMenu();
+}
+
+function applySlashCommand(command, submit) {
+	closeSlashMenu();
+	slashDismissedFor = null;
+	if (submit) {
+		input.value = command.name;
 		resizeInput();
-	}
-	input.focus();
-});
-
-input.addEventListener("keydown", (event) => {
-	// 输入法选字时按 Enter 是确认选词，不是发送。
-	if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-		event.preventDefault();
 		composer.requestSubmit();
+		return;
 	}
-});
-input.addEventListener("input", resizeInput);
+	input.value = command.hint ? `${command.name} ` : command.name;
+	resizeInput();
+	input.focus();
+	input.setSelectionRange(input.value.length, input.value.length);
+}
 
-// 状态以助理那边为准：点了先禁用，等助理换好会话再更新。
-incognitoButton.addEventListener("click", () => {
-	const on = incognitoButton.getAttribute("aria-pressed") !== "true";
-	incognitoButton.disabled = true;
-	api("/incognito", { on }).catch(() => {
-		addNotice("没发出去，请检查连接。");
-		incognitoButton.disabled = false;
-	});
-});
+function recordSentHistory(text) {
+	if (incognitoOn) return;
+	if (sentHistory[sentHistory.length - 1] !== text) {
+		sentHistory.push(text);
+		if (sentHistory.length > HISTORY_MAX) sentHistory.shift();
+	}
+	historyCursor = -1;
+	historyDraft = "";
+}
 
-stopButton.addEventListener("click", () => {
+function isOnFirstLine(field) {
+	return !field.value.slice(0, field.selectionStart).includes("\n");
+}
+
+function isOnLastLine(field) {
+	return !field.value.slice(field.selectionEnd).includes("\n");
+}
+
+function stepHistory(direction) {
+	if (sentHistory.length === 0) return false;
+	if (direction < 0) {
+		if (historyCursor === -1) {
+			historyDraft = input.value;
+			historyCursor = sentHistory.length - 1;
+		} else if (historyCursor > 0) {
+			historyCursor--;
+		} else {
+			return true;
+		}
+		input.value = sentHistory[historyCursor];
+	} else {
+		if (historyCursor === -1) return false;
+		if (historyCursor < sentHistory.length - 1) {
+			historyCursor++;
+			input.value = sentHistory[historyCursor];
+		} else {
+			historyCursor = -1;
+			input.value = historyDraft;
+		}
+	}
+	closeSlashMenu();
+	resizeInput();
+	input.setSelectionRange(input.value.length, input.value.length);
+	return true;
+}
+
+function triggerStop() {
 	stopButton.disabled = true;
 	api("/stop", {}).catch(() => {
 		addNotice("没发出去，请检查连接。");
 		stopButton.disabled = false;
 	});
+}
+
+composer.addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const text = input.value.trim();
+	if (!text) {
+		if (input.value) {
+			input.value = "";
+			resizeInput();
+		}
+		return;
+	}
+	closeSlashMenu();
+	slashDismissedFor = null;
+	recordSentHistory(text);
+	input.value = "";
+	resizeInput();
+
+	// 网页本地指令：直接打开账本或导出文档，不用走对话接口。
+	if (text === "/about" || text.startsWith("/about ") || text === "/ledger" || text.startsWith("/ledger ")) {
+		const keyword = text.replace(/^\/(?:about|ledger)\s*/, "").trim();
+		void openLedgerWith(keyword);
+		return;
+	}
+	if (text === "/export") {
+		void exportMemoriesFile().then(
+			(name) => addNotice(`已导出 ${name}，在浏览器的下载里。`),
+			() => addNotice("导出没成功，请检查连接。"),
+		);
+		return;
+	}
+
+	sendButton.disabled = true;
+	const sent = await sendText(text);
+	sendButton.disabled = false;
+	if (!sent && !input.value) {
+		input.value = text;
+		resizeInput();
+	}
+	if (!composer.hidden) input.focus();
 });
 
-for (const button of document.querySelectorAll("[data-command]")) {
-	button.addEventListener("click", () => sendText(button.dataset.command));
+function blockNextLineBreak() {
+	suppressLineBreak = true;
+	setTimeout(() => {
+		suppressLineBreak = false;
+	}, 50);
 }
+
+input.addEventListener("beforeinput", (event) => {
+	if (suppressLineBreak && event.inputType === "insertLineBreak") {
+		event.preventDefault();
+		suppressLineBreak = false;
+	}
+});
+
+input.addEventListener("keyup", (event) => {
+	if (event.key === "Enter") suppressLineBreak = false;
+});
+
+input.addEventListener("keydown", (event) => {
+	// 输入法选字时按 Enter / 方向键是选词，不拦截。
+	if (event.isComposing || event.keyCode === 229) return;
+	if (!slashMenu.hidden && slashMatches.length > 0) {
+		if (event.key === "ArrowDown") {
+			event.preventDefault();
+			moveSlashSelection(1);
+			return;
+		}
+		if (event.key === "ArrowUp") {
+			event.preventDefault();
+			moveSlashSelection(-1);
+			return;
+		}
+		if (event.key === "Tab") {
+			event.preventDefault();
+			applySlashCommand(slashMatches[slashIndex], false);
+			return;
+		}
+		if (event.key === "Enter" && !event.shiftKey) {
+			event.preventDefault();
+			blockNextLineBreak();
+			applySlashCommand(slashMatches[slashIndex], true);
+			return;
+		}
+		if (event.key === "Escape") {
+			event.preventDefault();
+			slashDismissedFor = input.value;
+			closeSlashMenu();
+			return;
+		}
+	}
+	if (event.key === "Enter" && !event.shiftKey) {
+		event.preventDefault();
+		blockNextLineBreak();
+		composer.requestSubmit();
+		return;
+	}
+	if (
+		event.key === "ArrowUp" &&
+		(historyCursor !== -1 || input.value.trim() === "" || (isOnFirstLine(input) && input.selectionStart === 0))
+	) {
+		if (stepHistory(-1)) event.preventDefault();
+		return;
+	}
+	if (event.key === "ArrowDown" && historyCursor !== -1 && isOnLastLine(input)) {
+		if (stepHistory(1)) event.preventDefault();
+	}
+});
+
+input.addEventListener("input", () => {
+	historyCursor = -1;
+	if (input.value !== slashDismissedFor) slashDismissedFor = null;
+	resizeInput();
+	updateSlashMenu();
+});
+
+// 全局快捷键：Esc 依次关闭指令菜单、关账本、打断回答或收起确认；聊天页按 / 直接进指令输入。
+document.addEventListener("keydown", (event) => {
+	if (event.isComposing || event.keyCode === 229) return;
+	if (event.key === "Escape") {
+		if (!slashMenu.hidden) {
+			event.preventDefault();
+			slashDismissedFor = input.value;
+			closeSlashMenu();
+			return;
+		}
+		if (!ledgerPanel.hidden) {
+			if (document.activeElement?.classList.contains("ledger-edit")) return;
+			event.preventDefault();
+			closeLedger();
+			return;
+		}
+		if (!stopButton.hidden || confirmCards.size > 0) {
+			event.preventDefault();
+			triggerStop();
+		}
+		return;
+	}
+	if (
+		event.key === "/" &&
+		!event.ctrlKey &&
+		!event.metaKey &&
+		!event.altKey &&
+		login.hidden &&
+		ledgerPanel.hidden &&
+		document.activeElement !== input &&
+		!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "")
+	) {
+		input.focus();
+	}
+});
+
+// 顶栏的“不记中”标签只在开启时显示，点一下就关掉。
+incognitoButton.addEventListener("click", () => {
+	incognitoButton.disabled = true;
+	api("/incognito", { on: false }).catch(() => {
+		addNotice("没发出去，请检查连接。");
+		incognitoButton.disabled = false;
+	});
+	if (!composer.hidden) input.focus();
+});
+
+stopButton.addEventListener("click", triggerStop);
 
 login.addEventListener("submit", (event) => {
 	event.preventDefault();

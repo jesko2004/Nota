@@ -240,9 +240,39 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		onSessionEnd,
 	});
 
+	const switchIncognito = async (on: boolean, channel: Channel) => {
+		activeChannel = channel;
+		if (on === incognitoWanted) return false;
+		incognitoWanted = on;
+		// 换一个新会话：之前那段照常整理（不记模式的那段直接丢弃），新会话按新的模式建。
+		await conversation.cut("manual", true);
+		if (on) await channel.send("（不记模式已打开：接下来的对话不进记忆，也不存聊天记录。关掉时整段丢弃。）");
+		else await channel.send("（不记模式已关掉，之后的对话照常记。）");
+		return true;
+	};
+
 	const handleCommand = async (text: string, channel: Channel) => {
 		if (text === "/new") {
 			await channel.send((await conversation.cut("manual")) ? "已开始新对话。" : "现在就是新对话。");
+			return;
+		}
+		if (text === "/stop") {
+			if (!(await stopTurn())) await channel.send("现在没有正在写的回答。");
+			return;
+		}
+		if (text === "/incognito" || text.startsWith("/incognito ")) {
+			const arg = text.slice("/incognito".length).trim().toLowerCase();
+			let target: boolean | undefined;
+			if (!arg) target = !incognitoWanted;
+			else if (arg === "on" || arg === "开") target = true;
+			else if (arg === "off" || arg === "关") target = false;
+			if (target === undefined) {
+				await channel.send("用法：/incognito（切换）、/incognito on 或 /incognito off。");
+				return;
+			}
+			if (!(await switchIncognito(target, channel))) {
+				await channel.send(target ? "不记模式已经开着。" : "不记模式本来就没开。");
+			}
 			return;
 		}
 		if (text === "/back" || text.startsWith("/back ")) {
@@ -445,6 +475,14 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 		return citations.length > 0 ? { text: formatCitations(citations), citations } : undefined;
 	};
 
+	const stopTurn = async () => {
+		const current = turn;
+		if (!current || current.stop.signal.aborted) return false;
+		current.stop.abort();
+		await currentSession?.abort();
+		return true;
+	};
+
 	return {
 		async handleMessage(rawText, channel) {
 			const text = rawText.trim();
@@ -462,22 +500,10 @@ export async function createAssistant(options: AssistantOptions): Promise<Assist
 			}
 		},
 		async setIncognito(on, channel) {
-			activeChannel = channel;
-			if (on === incognitoWanted) return;
-			incognitoWanted = on;
-			// 换一个新会话：之前那段照常整理（不记模式的那段直接丢弃），新会话按新的模式建。
-			await conversation.cut("manual", true);
-			if (on) await channel.send("（不记模式已打开：接下来的对话不进记忆，也不存聊天记录。关掉时整段丢弃。）");
-			else await channel.send("（不记模式已关掉，之后的对话照常记。）");
+			await switchIncognito(on, channel);
 		},
 		isIncognito: () => incognitoWanted,
-		async stop() {
-			const current = turn;
-			if (!current || current.stop.signal.aborted) return false;
-			current.stop.abort();
-			await currentSession?.abort();
-			return true;
-		},
+		stop: stopTurn,
 		async forgetMemory(id, channel) {
 			activeChannel = channel;
 			try {

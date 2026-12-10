@@ -206,8 +206,12 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			if (path === "/message") return handleMessage(res, body);
 			if (path === "/confirm") return handleConfirm(res, body);
 			if (path === "/forget") return handleForget(res, body);
-			// 不排队：回答正在进行，排队就要等它写完才停。
-			if (path === "/stop") return respond(res, 200, { stopped: await options.assistant.stop() });
+			// 不排队：回答正在进行，排队就要等它写完才停。没在回答时如果挂着确认卡片，也顺手收起。
+			if (path === "/stop") {
+				const stopped = await options.assistant.stop();
+				if (!stopped && confirms.size > 0) dismissConfirms();
+				return respond(res, 200, { stopped });
+			}
 			if (path === "/incognito") return handleIncognito(res, body);
 			if (path === "/ledger/undo") {
 				if (typeof body.sha !== "string" || !/^[0-9a-f]{40}$/.test(body.sha)) return respond(res, 400, { error: "修改编号不对" });
@@ -261,18 +265,19 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 	};
 
 	// 开关不记模式。排队做：正在回答时要等这句答完，换会话不能打断它。
-	const handleIncognito = (res: ServerResponse, body: Record<string, unknown>) => {
-		if (typeof body.on !== "boolean") return respond(res, 400, { error: "内容不对" });
-		const on = body.on;
-		dismissConfirms();
-		respond(res, 202, { ok: true });
+	const enqueueIncognito = (mode: boolean | "toggle", notifyNoChange = false) => {
 		void enqueue(async () => {
 			broadcast({ type: "busy", busy: true });
 			try {
+				const on = mode === "toggle" ? !incognito : mode;
+				if (on === incognito) {
+					if (notifyNoChange) await channel.send(on ? "不记模式已经开着。" : "不记模式本来就没开。");
+					return;
+				}
 				if (on) {
 					await options.assistant.setIncognito(true, channel);
 					incognito = true;
-				} else if (incognito) {
+				} else {
 					// 先从页面上清掉不记模式下说的，再关：关掉时的提示要留在页面上。
 					incognito = false;
 					for (let i = history.length - 1; i >= 0; i--) if (history[i].incognito) history.splice(i, 1);
@@ -286,9 +291,25 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 		});
 	};
 
-	const handleMessage = (res: ServerResponse, body: Record<string, unknown>) => {
+	const handleIncognito = (res: ServerResponse, body: Record<string, unknown>) => {
+		if (typeof body.on !== "boolean") return respond(res, 400, { error: "内容不对" });
+		dismissConfirms();
+		respond(res, 202, { ok: true });
+		enqueueIncognito(body.on);
+	};
+
+	const handleMessage = async (res: ServerResponse, body: Record<string, unknown>) => {
 		const text = typeof body.text === "string" ? body.text.trim() : "";
 		if (!text) return respond(res, 400, { error: "消息是空的" });
+		// /stop 不排队，正在回答或等着确认时立刻生效。
+		if (text === "/stop") {
+			const stopped = await options.assistant.stop();
+			const hadConfirms = confirms.size > 0;
+			if (!stopped && hadConfirms) dismissConfirms();
+			respond(res, 202, { ok: true });
+			if (!stopped) await channel.send(hadConfirms ? "（已收起）" : "现在没有正在写的回答。");
+			return;
+		}
 		remember({ kind: "user", text });
 		broadcast({ type: "user", text });
 		respond(res, 202, { ok: true });
@@ -300,6 +321,15 @@ export function createWebChannel(options: WebChannelOptions): WebChannel {
 			return;
 		}
 		dismissConfirms();
+		// /incognito 需要网页渠道同步清掉页面上的不记对话并广播状态。
+		if (text === "/incognito" || text.startsWith("/incognito ")) {
+			const arg = text.slice("/incognito".length).trim().toLowerCase();
+			if (!arg) return enqueueIncognito("toggle", true);
+			if (arg === "on" || arg === "开") return enqueueIncognito(true, true);
+			if (arg === "off" || arg === "关") return enqueueIncognito(false, true);
+			void enqueue(() => channel.send("用法：/incognito（切换）、/incognito on 或 /incognito off。"));
+			return;
+		}
 		void enqueue(async () => {
 			broadcast({ type: "busy", busy: true });
 			try {

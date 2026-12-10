@@ -25,6 +25,10 @@ export const COMMAND_HELP = [
 	"",
 	"其他",
 	"/new  开始新对话",
+	"/incognito [on|off]  开关不记模式",
+	"/stop  打断正在写的回答",
+	"/about [关键词]  打开记忆账本（网页）",
+	"/export  导出记忆文档（网页）",
 	"/status  看运行状况和花费",
 	"/help  看所有指令",
 ].join("\n");

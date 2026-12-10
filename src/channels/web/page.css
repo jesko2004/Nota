@@ -190,16 +190,15 @@ button:disabled {
 	color: var(--text);
 }
 
-.commands #incognito[aria-pressed="true"] {
-	border-color: var(--accent);
+/* 不记模式开启时才显示的状态标签，虚线和底部的提示呼应。 */
+.commands .incognito-tag {
+	border: 1px dashed var(--accent);
 	color: var(--accent);
+	font-size: 13px;
 }
 
-.commands .sep {
-	width: 1px;
-	height: 16px;
-	margin: 0 8px;
-	background: var(--line-strong);
+.commands .incognito-tag[hidden] {
+	display: none;
 }
 
 /* 对话 */
@@ -411,7 +410,82 @@ body.incognito .composer {
 	border-top-color: transparent;
 }
 
-/* 输入框 */
+/* 输入框与斜杠指令菜单 */
+.composer-wrap {
+	position: relative;
+}
+
+.slash-menu {
+	position: absolute;
+	left: max(16px, calc((100% - 720px) / 2));
+	right: max(16px, calc((100% - 720px) / 2));
+	bottom: calc(100% + 4px);
+	max-height: min(320px, 45vh);
+	overflow-y: auto;
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--surface);
+	box-shadow: 0 6px 20px rgba(31, 27, 22, 0.08);
+	padding: 4px;
+	z-index: 10;
+}
+
+.slash-menu[hidden] {
+	display: none;
+}
+
+.slash-item {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	width: 100%;
+	min-height: 36px;
+	padding: 6px 10px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	text-align: left;
+	justify-content: flex-start;
+}
+
+.slash-item:hover,
+.slash-item[aria-selected="true"] {
+	background: var(--raised);
+}
+
+.slash-item:active {
+	transform: none;
+}
+
+.slash-cmd {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 13px;
+	color: var(--text);
+}
+
+.slash-item[aria-selected="true"] .slash-cmd {
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.slash-hint {
+	margin-left: 4px;
+	color: var(--muted);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.slash-desc {
+	min-width: 0;
+	color: var(--muted);
+	font-size: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .composer,
 .login {
 	display: flex;
@@ -502,19 +576,13 @@ body.incognito .composer {
 		gap: 8px;
 	}
 
-	.commands {
-		flex-basis: 100%;
-		margin-left: 0;
+	.slash-item {
+		flex-direction: column;
+		gap: 2px;
 	}
 
-	.commands button {
-		flex: 1;
-		padding: 0 4px;
-		white-space: nowrap;
-	}
-
-	.commands .sep {
-		margin: 0 2px;
+	.slash-desc {
+		white-space: normal;
 	}
 }
 

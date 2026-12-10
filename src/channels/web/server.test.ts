@@ -16,6 +16,7 @@ let onMessage: (text: string, channel: Channel) => Promise<void>;
 let forgotten: string[];
 let streams: AbortController[];
 let fakeIncognito = false;
+let fakeCanStop = true;
 
 const assistant: Assistant = {
 	handleMessage: (text, target) => onMessage(text, target),
@@ -29,7 +30,7 @@ const assistant: Assistant = {
 		return `已撤销：${sha.slice(0, 7)}`;
 	},
 	invalidateMemory: async (id) => `已作废：${id}`,
-	stop: async () => true,
+	stop: async () => fakeCanStop,
 	async setIncognito(on, target) {
 		fakeIncognito = on;
 		await target.send(on ? "不记模式已打开" : "不记模式已关掉");
@@ -99,6 +100,7 @@ beforeEach(async () => {
 	onMessage = async () => undefined;
 	forgotten = [];
 	fakeIncognito = false;
+	fakeCanStop = true;
 	streams = [];
 	channel = createWebChannel({ assistant, token: TOKEN, host: "127.0.0.1", port: 0 });
 	port = await channel.listen();
@@ -517,4 +519,65 @@ test("用户还有话在排队时，助理不再冒出新问题挡住它们", as
 	release();
 	await waitFor("busy", 4);
 	assert.deepEqual(asked, ["dismissed"]);
+});
+
+test("/incognito 指令可以开关不记模式，关掉时同样清掉页面上的不记对话", async () => {
+	const { waitFor } = await openEvents();
+	onMessage = async (text, target) => {
+		const reply = target.beginReply();
+		reply.write(`回答：${text}`);
+		await reply.end();
+	};
+	await post("/message", { text: "普通话" });
+	await waitFor("reply-end");
+
+	await post("/message", { text: "/incognito" });
+	assert.deepEqual(await waitFor("incognito"), { type: "incognito", on: true });
+	await post("/message", { text: "悄悄话" });
+	await waitFor("reply-end", 2);
+
+	await post("/message", { text: "/incognito on" });
+	assert.equal((await waitFor("notice", 2)).text, "不记模式已经开着。");
+
+	await post("/message", { text: "/incognito" });
+	assert.deepEqual(await waitFor("incognito", 3), { type: "incognito", on: false });
+	const after = await openEvents();
+	const texts = ((await after.waitFor("snapshot")).history as { text: string }[]).map((entry) => entry.text);
+	assert.deepEqual(texts, ["普通话", "回答：普通话", "/incognito", "不记模式已打开", "不记模式已关掉"]);
+});
+
+test("/stop 指令不排队；没在回答时若挂着确认卡片会直接收起", async () => {
+	const { waitFor } = await openEvents();
+	let release: () => void = () => undefined;
+	onMessage = async (_text, target) => {
+		const reply = target.beginReply();
+		reply.write("长回答");
+		await new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await reply.end();
+	};
+	await post("/message", { text: "讲个故事" });
+	await waitFor("answering");
+	// 回答进行中发 /stop，不排队立刻返回 202 并触发停止。
+	assert.equal((await post("/message", { text: "/stop" })).status, 202);
+	release();
+	await waitFor("answering", 2);
+
+	// 没在回答时挂着确认卡片：/stop 和 POST /stop 都能收起（算没回答）。
+	fakeCanStop = false;
+	const first = askOnce({ question: "要撤销吗？" });
+	await waitFor("confirm");
+	await post("/message", { text: "/stop" });
+	assert.equal(await first, "dismissed");
+	assert.equal((await waitFor("notice")).text, "（已收起）");
+
+	const second = askOnce({ question: "还要吗？" });
+	await waitFor("confirm", 2);
+	assert.deepEqual(await (await post("/stop", {})).json(), { stopped: false });
+	assert.equal(await second, "dismissed");
+
+	// 什么都没有时发 /stop 会提示。
+	await post("/message", { text: "/stop" });
+	assert.equal((await waitFor("notice", 2)).text, "现在没有正在写的回答。");
 });

@@ -18,14 +18,9 @@
 		<header class="bar">
 			<h1>助理</h1>
 			<span id="status" class="status" role="status">连接中</span>
-			<nav class="commands" aria-label="常用命令">
-				<button type="button" data-command="/new" title="结束这段对话，整理记忆，开始新对话">新对话</button>
-				<button type="button" id="open-ledger" title="记忆账本：看记住了什么、每次是怎么改的，可以作废和撤销">记忆</button>
-				<button type="button" id="incognito" aria-pressed="false" title="打开后这段对话不进记忆、不存聊天记录，关掉时整段丢弃">不记</button>
-				<span class="sep" aria-hidden="true"></span>
-				<button type="button" data-command="/back" title="撤回上一条回答，这一轮的记忆变化也一起撤销">撤回回答</button>
-				<button type="button" data-command="/undo" title="撤销最近一次记忆变化，对话不变，会先问你">撤销记忆</button>
-				<button type="button" data-command="/status" title="看运行状况和花费">状态</button>
+			<nav class="commands" aria-label="快捷入口">
+				<button type="button" id="incognito" class="incognito-tag" hidden title="不记模式开着，点一下或发 /incognito 关掉">不记中</button>
+				<button type="button" id="open-ledger" title="记忆账本（也可以发 /about 打开）">记忆</button>
 			</nav>
 		</header>
 
@@ -56,13 +51,24 @@
 			<p id="login-error" class="login-error" role="alert"></p>
 		</form>
 
-		<p id="incognito-bar" class="incognito-bar" hidden>不记模式：这段对话不进记忆、不存聊天记录，关掉后页面上也清掉</p>
+		<p id="incognito-bar" class="incognito-bar" hidden>不记模式：这段对话不进记忆、不存聊天记录，发 /incognito 关掉后会清掉</p>
 
-		<form id="composer" class="composer">
-			<textarea id="input" rows="1" placeholder="说点什么" title="Enter 发送，Shift+Enter 换行" aria-label="消息"></textarea>
-			<button id="stop" type="button" class="stop" hidden>停止</button>
-			<button id="send" type="submit">发送</button>
-		</form>
+		<div class="composer-wrap">
+			<div id="slash-menu" class="slash-menu" role="listbox" aria-label="指令列表" hidden></div>
+			<form id="composer" class="composer">
+				<textarea
+					id="input"
+					rows="1"
+					placeholder="说点什么，或输入 / 查看指令"
+					title="Enter 发送，Shift+Enter 换行，/ 查看指令"
+					aria-label="消息"
+					aria-autocomplete="list"
+					aria-controls="slash-menu"
+				></textarea>
+				<button id="stop" type="button" class="stop" hidden>停止</button>
+				<button id="send" type="submit">发送</button>
+			</form>
+		</div>
 
 		<script src="/page.js"></script>
 		<script src="/ledger.js"></script>
