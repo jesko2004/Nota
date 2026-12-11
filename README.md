@@ -29,10 +29,6 @@
 
 ![Nota 跨 AI 记忆工作台：极简纸面双栏，右侧实时同步的记忆活页与客户端来源标示](docs/images/workspace.png)
 
-<p align="center">
-  <a href="https://github.com/jesko2004/nota/releases/tag/v0.1.0">▶ Watch 48s Product Demo Video (1080p English · Paper Edition)</a>
-</p>
-
 ## 为什么做 Nota
 
 同时用 Claude Code、Codex、Cursor、豆包、Kimi 的时候，每个工具的记忆互相隔离：刚在一个软件里交代完编码习惯和项目约束，切到另一个又像第一次见面。就算某个产品自带记忆功能，也大多是黑盒，看不到记了什么、记错了也没法精准回滚。
